@@ -46,6 +46,30 @@ test_that("the module follows the widget, and starts again with new data", {
   )
 })
 
+test_that("an error in the data is shown and does not end the session", {
+  broken <- shiny::reactiveVal(TRUE)
+  suppressWarnings(shiny::testServer(
+    safePivotExportServer,
+    args = list(data = shiny::reactive(if (broken()) stop("no connection") else mtcars),
+                rows = "cyl", vals = c("mpg", "hp"), aggregator = "Mean"),
+    {
+      session$flushReact()
+      expect_error(session$returned(), "no connection")
+      broken(FALSE)
+      expect_message(session$flushReact(), "one value variable at a time")
+      expect_equal(session$returned()$config$vals, "mpg")
+    }
+  ))
+})
+
+test_that("a table filtered down to nothing is empty, not an error", {
+  config <- list(rows = "cyl", cols = "gear", vals = "mpg", aggregatorName = "Mean",
+                 exclusions = list(cyl = list(4, 6, 8)))
+  expect_equal(nrow(safe_pivot_compute_from_config(mtcars, config)$wide), 0)
+  wide <- safe_pivot_compute_from_config(mtcars, config, totals = TRUE)$wide
+  expect_equal(wide, data.frame(cyl = "Totals", Totals = NA_real_))
+})
+
 test_that("the module checks its arguments", {
   expect_error(safePivotExportServer("a", iris, row = "Species"), "named arguments of safePivot")
   expect_error(safePivotExportServer("a", iris, "Species"), "named arguments of safePivot")

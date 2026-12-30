@@ -91,7 +91,8 @@ formatting to pivot table cells.}
 \code{"none"}, \code{"value"}, \code{"data_quality"}, or \code{"both"}.
 \code{"none"} applies no extra formatting. \code{"value"} highlights high and
 low values, \code{"data_quality"} highlights cells that are exactly zero, and
-\code{"both"} does both. Cells with nothing to show are hatched in all three.}
+\code{"both"} does both. With all but \code{"none"}, cells with nothing to show are
+hatched.}
 
 \item{high_threshold}{Relative threshold for high-value cell formatting.
 Values are scaled from 0 to 1 within the displayed pivot table.}

@@ -61,7 +61,8 @@ safePivot_dependencies <- function() {
 #'   `"none"`, `"value"`, `"data_quality"`, or `"both"`.
 #'   `"none"` applies no extra formatting. `"value"` highlights high and
 #'   low values, `"data_quality"` highlights cells that are exactly zero, and
-#'   `"both"` does both. Cells with nothing to show are hatched in all three.
+#'   `"both"` does both. With all but `"none"`, cells with nothing to show are
+#'   hatched.
 #' @param high_threshold Relative threshold for high-value cell formatting.
 #'   Values are scaled from 0 to 1 within the displayed pivot table.
 #' @param low_threshold Relative threshold for low-value cell formatting.

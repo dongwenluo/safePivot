@@ -134,7 +134,6 @@ safePivotExportServer <- function(id, data, ..., totals = NULL, file_name = "saf
       given <- lapply(args, now)
       out <- lapply(formals(safePivot)[known], eval, envir = baseenv())
       out[names(given)] <- given
-      out$vals <- utils::head(out$vals, 1) # the widget shows one
       out$unused_layout <- out$unused_layout[[1]]
       out
     })
@@ -143,13 +142,20 @@ safePivotExportServer <- function(id, data, ..., totals = NULL, file_name = "saf
 
     # What the user made of it. A new table starts from its arguments again.
     on_screen <- shiny::reactiveVal(NULL)
-    shiny::observeEvent(list(the_data(), settings()), on_screen(NULL), priority = 1)
+    # An error in the data belongs in the outputs; in an observer it would end
+    # the session.
+    shiny::observeEvent(
+      try(list(the_data(), settings()), silent = TRUE),
+      on_screen(NULL),
+      priority = 1
+    )
     shiny::observeEvent(input$pivot_config, on_screen(input$pivot_config))
 
     result <- shiny::reactive({
       s <- settings()
       config <- on_screen() %||% list(
-        rows = s$rows, cols = s$cols, vals = s$vals,
+        rows = s$rows, cols = s$cols,
+        vals = utils::head(s$vals, 1), # the widget shows one, and says so
         aggregatorName = s$aggregator, rendererName = s$renderer,
         inclusions = s$inclusions, exclusions = s$exclusions
       )
