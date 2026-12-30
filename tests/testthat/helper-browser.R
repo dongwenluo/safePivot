@@ -219,21 +219,13 @@ table_difference <- function(shown, res, rows, cols, agg) {
     return(sprintf("browser %s cells, R %s", paste(dim(screen), collapse = "x"),
                    paste(dim(mine), collapse = "x")))
   }
-  if (length(rows) == 1) {
-    lab <- tolower(as.character(wide[[1]]))
-    lab[is.na(lab)] <- "null"
-    if (!identical(tolower(shown$rows), lab)) {
-      return(paste0("rows: browser ", paste(shown$rows, collapse = ","), "; R ",
-                    paste(lab, collapse = ",")))
-    }
+  if (length(rows) == 1 && !same_labels(shown$rows, wide[[1]])) {
+    return(paste0("rows: browser ", paste(shown$rows, collapse = ","), "; R ",
+                  paste(wide[[1]], collapse = ",")))
   }
-  if (length(cols) == 1) {
-    lab <- names(mine)
-    lab[lab == "NA"] <- "null"
-    if (!identical(tolower(shown$cols), tolower(lab))) {
-      return(paste0("columns: browser ", paste(shown$cols, collapse = ","), "; R ",
-                    paste(lab, collapse = ",")))
-    }
+  if (length(cols) == 1 && !same_labels(shown$cols, names(mine))) {
+    return(paste0("columns: browser ", paste(shown$cols, collapse = ","), "; R ",
+                  paste(names(mine), collapse = ",")))
   }
 
   b <- browser_number(as.vector(screen), agg)
@@ -247,4 +239,21 @@ table_difference <- function(shown, res, rows, cols, agg) {
   if (all(same)) return(NULL)
   k <- which(!same)[[1]]
   sprintf("%d of %d cells, first: browser %s, R %s", sum(!same), length(same), b[[k]], r[[k]])
+}
+
+# Labels on screen and in R. R may write a number in another way, writes NA
+# where the screen has "null", TRUE for "true", "(blank)" for no text, and adds
+# .1 to a column name that is already taken.
+same_labels <- function(screen, r) {
+  if (is.numeric(r)) {
+    screen[screen == "null"] <- NA
+    return(isTRUE(all.equal(as.numeric(screen), r)))
+  }
+  r <- as.character(r)
+  r[is.na(r)] <- "null"
+  screen[screen == ""] <- "(blank)"
+  r[r == ""] <- "(blank)"
+  plain <- function(x) sub("^null$", "na", tolower(x))
+  length(screen) == length(r) &&
+    all(plain(screen) == plain(r) | plain(screen) == plain(sub("[.][0-9]+$", "", r)))
 }

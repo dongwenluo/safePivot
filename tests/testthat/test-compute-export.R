@@ -545,7 +545,8 @@ test_that("safe_pivot_compute handles row, column, and total context percentages
   zero_total <- safe_pivot_compute(dat, rows = "row", cols = "col", vals = "y", aggregator = "Zero % of Total")
 
   expect_cell_equal(zero_row$wide, "A", "X", 50, row_col = "row")
-  expect_cell_equal(zero_row$wide, "A", "Y", 0, row_col = "row")
+  # A x Y has no number at all: no percentage, rather than 0.
+  expect_cell_na(zero_row$wide, "A", "Y", row_col = "row")
   expect_cell_equal(zero_col$wide, "A", "X", 100 * 1 / 3, row_col = "row")
   expect_cell_equal(zero_total$wide, "B", "X", 100 * 1 / 4, row_col = "row")
   expect_cell_na(zero_total$wide, "C", "Y", row_col = "row")
@@ -975,7 +976,7 @@ test_that("safePivot passes starting filters to the widget", {
 
   expect_error(
     safePivot(iris, exclusions = list(not_a_column = "x")),
-    "exclusions contains unknown"
+    "exclusions` contains unknown"
   )
   expect_error(safePivot(iris, exclusions = list("setosa")), "named list")
 })
@@ -1050,11 +1051,8 @@ test_that("export helpers validate export options", {
 })
 
 
-test_that("safe_pivot_prepare_data converts one-observed-level factor to character", {
-  iris_one <- droplevels(iris[iris$Species == "setosa", ])
-  
-  out <- safe_pivot_prepare_data(iris_one)
-  
-  expect_type(out$Species, "character")
-  expect_equal(unique(out$Species), "setosa")
+test_that("a factor with one level stays a factor", {
+  res <- safe_pivot_compute(iris[iris$Species == "setosa", ], rows = "Species", aggregator = "Count")
+  expect_s3_class(res$wide$Species, "factor")
+  expect_equal(as.character(res$wide$Species), "setosa")
 })

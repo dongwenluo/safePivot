@@ -10,13 +10,13 @@ Roxygen: list(markdown = TRUE)
 Depends:
     R (>= 4.1.0)
 Imports: 
-    dplyr,
     htmltools,
-    htmlwidgets,
-    openxlsx,
-    tidyr
+    htmlwidgets
 Suggests: 
+    chromote,
+    jsonlite,
     knitr,
+    openxlsx,
     rmarkdown,
     shiny,
     testthat (>= 3.0.0)

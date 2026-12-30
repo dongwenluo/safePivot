@@ -12,18 +12,6 @@ safe_pivot_write_csv <- function(pivot_result, file, which = c("wide", "long")) 
   invisible(file)
 }
 
-safe_pivot_xlsx_palette <- function(palette = "blue_white_red") {
-  switch(
-    palette,
-    "blue" = c("#F7FBFF", "#C6DBEF", "#6BAED6"),
-    "yellow_orange" = c("#FFFFE5", "#FEE391", "#FDAE6B"),
-    "green" = c("#F7FCF5", "#C7E9C0", "#74C476"),
-    "green_red" = c("#D1FAE5", "#FFF7ED", "#F87171"),
-    "blue_white_red" = c("#7777FF", "#FFFFFF", "#FF7777"),
-    c("#7777FF", "#FFFFFF", "#FF7777")
-  )
-}
-
 safe_pivot_xlsx_mix_col <- function(col1, col2, t) {
   t <- max(0, min(1, t))
   
@@ -45,9 +33,9 @@ safe_pivot_xlsx_heat_col <- function(value, min_value, max_value, palette) {
     return(NA_character_)
   }
   
-  cols <- safe_pivot_xlsx_palette(palette)
+  cols <- safe_pivot_palettes[[palette]]
   
-  if (isTRUE(all.equal(min_value, max_value))) {
+  if (min_value == max_value) {
     return(cols[[2]])
   }
   
@@ -131,18 +119,6 @@ safe_pivot_xlsx_apply_styles <- function(
     return(invisible(wb))
   }
   
-  allowed_modes <- c("none", "value", "data_quality", "both")
-  
-  if (!conditional_format_mode %in% allowed_modes) {
-    stop(
-      "Unsupported conditional_format_mode: ",
-      conditional_format_mode,
-      ". Supported values are: ",
-      paste(allowed_modes, collapse = ", "),
-      call. = FALSE
-    )
-  }
-  
   style <- safe_pivot_xlsx_style_cache()
   
   numeric_values <- unlist(
@@ -168,7 +144,7 @@ safe_pivot_xlsx_apply_styles <- function(
       num_value <- safe_pivot_xlsx_num(raw_value)
       
       is_empty <- safe_pivot_xlsx_is_empty(raw_value)
-      is_zero <- is.finite(num_value) && isTRUE(all.equal(num_value, 0))
+      is_zero <- is.finite(num_value) && num_value == 0
       
       cell_style <- NULL
       
@@ -204,7 +180,7 @@ safe_pivot_xlsx_apply_styles <- function(
           conditional_format_mode %in% c("value", "both") &&
           is.finite(num_value) &&
           has_numeric &&
-          !isTRUE(all.equal(min_value, max_value))
+          min_value != max_value
         ) {
           t <- (num_value - min_value) / (max_value - min_value)
           
@@ -283,7 +259,7 @@ safe_pivot_write_xlsx <- function(
 ) {
   if (is.list(x) && !is.null(x$wide)) {
     dat <- x$wide
-    rows <- safe_pivot_chr(x$config$rows)
+    rows <- as.character(x$config$rows)
   } else if (is.data.frame(x)) {
     dat <- x
     rows <- character()
@@ -307,49 +283,10 @@ safe_pivot_write_xlsx <- function(
     )
   }
   
-  if (!is.numeric(high_threshold) || length(high_threshold) != 1 ||
-      is.na(high_threshold) || high_threshold < 0 || high_threshold > 1) {
-    stop("`high_threshold` must be a single number between 0 and 1.", call. = FALSE)
-  }
-  
-  if (!is.numeric(low_threshold) || length(low_threshold) != 1 ||
-      is.na(low_threshold) || low_threshold < 0 || low_threshold > 1) {
-    stop("`low_threshold` must be a single number between 0 and 1.", call. = FALSE)
-  }
-  
-  if (low_threshold >= high_threshold) {
-    stop("`low_threshold` must be smaller than `high_threshold`.", call. = FALSE)
-  }
-  
-  allowed_modes <- c("none", "value", "data_quality", "both")
-  
-  if (!conditional_format_mode %in% allowed_modes) {
-    stop(
-      "Unsupported conditional_format_mode: ",
-      conditional_format_mode,
-      ". Supported values are: ",
-      paste(allowed_modes, collapse = ", "),
-      call. = FALSE
-    )
-  }
+  safe_pivot_check_thresholds(high_threshold, low_threshold)
+  safe_pivot_check_choice(conditional_format_mode, safe_pivot_format_modes, "conditional_format_mode")
+  safe_pivot_check_choice(heatmap_palette, names(safe_pivot_palettes), "heatmap_palette")
 
-  allowed_palettes <- c(
-    "blue",
-    "yellow_orange",
-    "green",
-    "green_red",
-    "blue_white_red"
-  )
-
-  if (!heatmap_palette %in% allowed_palettes) {
-    stop(
-      "Unsupported heatmap_palette: ", heatmap_palette,
-      ". Supported values are: ",
-      paste(allowed_palettes, collapse = ", "),
-      call. = FALSE
-    )
-  }
-  
   row_cols <- match(rows, names(dat))
   row_cols <- row_cols[!is.na(row_cols)]
   

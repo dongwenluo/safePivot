@@ -3,7 +3,8 @@
 # The single list of safePivot aggregators.
 #
 # Both the R computations and the browser widget read this table, so a
-# new aggregator only needs a row here (plus its maths in R and JS).
+# new aggregator only needs a row here, plus its maths in R/engine.R and
+# inst/htmlwidgets/lib/safePivot/aggregators.js.
 #
 # Columns:
 #   name         Name shown in the UI and accepted by `aggregator =`.
@@ -24,7 +25,7 @@
 
 safe_pivot_cache <- new.env(parent = emptyenv())
 
-# Built once per session; it is looked up once per pivot cell.
+# Built once per session.
 safe_pivot_aggregator_registry <- function() {
   if (is.null(safe_pivot_cache$registry)) {
     safe_pivot_cache$registry <- safe_pivot_build_aggregator_registry()
@@ -134,32 +135,6 @@ safe_pivot_aggregator_spec <- function(aggregator) {
   as.list(reg[i, , drop = FALSE])
 }
 
-safe_pivot_aggregator_family <- function(aggregator) {
-  spec <- safe_pivot_aggregator_spec(aggregator)
-  if (is.null(spec)) NA_character_ else spec$family
-}
-
-safe_pivot_is_fraction_aggregator <- function(aggregator) {
-  identical(safe_pivot_aggregator_family(aggregator), "fraction")
-}
-
-safe_pivot_is_context_percent_aggregator <- function(aggregator) {
-  spec <- safe_pivot_aggregator_spec(aggregator)
-  !is.null(spec) && spec$family == "percent" && spec$scope != "cell"
-}
-
-# Fraction aggregators are built from Sum or Count; others are their own base.
-safe_pivot_fraction_base <- function(aggregator) {
-  aggregator <- safe_pivot_normalize_aggregator(aggregator)
-  spec <- safe_pivot_aggregator_spec(aggregator)
-
-  if (!is.null(spec) && spec$family == "fraction") {
-    return(if (spec$measure == "sum") "Sum" else "Count")
-  }
-
-  aggregator
-}
-
 safe_pivot_requires_value <- function(aggregator) {
   spec <- safe_pivot_aggregator_spec(aggregator)
   is.null(spec) || isTRUE(spec$needs_value)
@@ -175,98 +150,3 @@ safe_pivot_aggregator_info_for_js <- function() {
   })
 }
 
-
-# ------------------------------------------------------------
-# Per-cell computation
-# ------------------------------------------------------------
-
-# Count of missing / non_missing / zero / non_zero values.
-safe_pivot_count_measure <- function(x, measure) {
-  switch(
-    measure,
-    missing = safe_pivot_count_missing(x),
-    non_missing = safe_pivot_count_non_missing(x),
-    zero = safe_pivot_count_zero(x),
-    non_zero = safe_pivot_count_non_zero(x),
-    stop("Unknown measure: ", measure, call. = FALSE)
-  )
-}
-
-# Denominator for a measure: all records for (non-)missing, numeric
-# values for (non-)zero.
-safe_pivot_measure_denominator <- function(x, measure) {
-  if (measure %in% c("missing", "non_missing")) {
-    safe_pivot_count_all(x)
-  } else {
-    safe_pivot_count_numeric(x)
-  }
-}
-
-safe_agg_vector <- function(x, aggregator) {
-  aggregator <- safe_pivot_normalize_aggregator(aggregator)
-  spec <- safe_pivot_aggregator_spec(aggregator)
-
-  if (is.null(spec) || spec$family == "fraction" ||
-      (spec$family == "percent" && spec$scope != "cell")) {
-    stop("Unsupported aggregator: ", aggregator, call. = FALSE)
-  }
-
-  if (spec$family == "count") {
-    return(length(x))
-  }
-
-  if (spec$family == "count_unique") {
-    x2 <- x[!safe_pivot_is_missing_value(x)]
-    return(length(unique(x2)))
-  }
-
-  if (spec$family == "list") {
-    x2 <- as.character(x)
-    x2 <- x2[!safe_pivot_is_missing_value(x2)]
-    return(paste(sort(unique(x2)), collapse = ", "))
-  }
-
-  if (spec$family == "n") {
-    return(safe_pivot_count_measure(x, spec$measure))
-  }
-
-  if (spec$family == "percent") {
-    return(
-      safe_pivot_pct(
-        safe_pivot_count_measure(x, spec$measure),
-        safe_pivot_measure_denominator(x, spec$measure)
-      )
-    )
-  }
-
-  v <- safe_numeric(x)
-
-  if (length(v) == 0) {
-    return(NA_real_)
-  }
-
-  switch(
-    aggregator,
-    "Sum" = sum(v),
-    "Mean" = mean(v),
-    "Median" = stats::median(v),
-    "Min" = min(v),
-    "Max" = max(v),
-    "Range" = max(v) - min(v),
-    "Variance" = if (length(v) >= 2) stats::var(v) else NA_real_,
-    "SD" = if (length(v) >= 2) stats::sd(v) else NA_real_,
-    "SE" = if (length(v) >= 2) stats::sd(v) / sqrt(length(v)) else NA_real_,
-    "CV %" = {
-      if (length(v) < 2) {
-        NA_real_
-      } else {
-        m <- mean(v)
-        if (isTRUE(all.equal(m, 0))) NA_real_ else 100 * stats::sd(v) / m
-      }
-    },
-    "Q1" = as.numeric(stats::quantile(v, probs = 0.25, names = FALSE, type = 7)),
-    "Q3" = as.numeric(stats::quantile(v, probs = 0.75, names = FALSE, type = 7)),
-    "IQR" = stats::IQR(v),
-    stop("Unsupported aggregator: ", aggregator, call. = FALSE)
-  )
-}
