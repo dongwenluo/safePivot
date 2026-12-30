@@ -2,6 +2,8 @@
 
 export(renderSafePivot)
 export(safePivot)
+export(safePivotExportServer)
+export(safePivotExportUI)
 export(safePivotOutput)
 export(safe_pivot_compute)
 export(safe_pivot_compute_from_config)
