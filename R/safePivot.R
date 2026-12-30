@@ -22,7 +22,7 @@ safePivot_dependencies <- function() {
     lib("jquery", "3.7.1", "jquery", "jquery-3.7.1.min.js"),
     lib("jquery-ui", "1.14.2", "jquery-ui", "jquery-ui.min.js", "jquery-ui.min.css"),
     lib("pivottable", "2.23.0", "pivottable", "pivot.min.js", "pivot.min.css"),
-    lib("plotly-basic", "1.58.5", "plotly", "plotly-basic-latest.min.js"),
+    lib("plotly-basic", "4.4.0", "plotly", "plotly-basic.min.js"),
     lib(
       "safePivot-parts", as.character(utils::packageVersion("safePivot")), "safePivot",
       c("values.js", "aggregators.js", "format.js", "charts.js"), "safePivot.css"

@@ -1,0 +1,61 @@
+# What the widget draws besides the values: charts, filters, layout.
+
+skip_if_no_browser()
+
+chart_info <- function(widget) {
+  browser_show(widget)
+  Sys.sleep(0.2)
+  browser_eval("(function () {
+    var p = document.querySelector('.js-plotly-plot');
+    if (!p) return null;
+    var f = p._fullLayout, t = function (a) { return a && a.title ? a.title.text : null; };
+    return {title: f.title.text, x: t(f.xaxis), y: t(f.yaxis), n: p.data.length,
+            type: f.xaxis ? f.xaxis.type : null, width: f.width,
+            buttons: $(p).find('.modebar-btn').map(function () {
+              return this.getAttribute('data-title') || $(this).attr('aria-label'); }).get()};
+  })()")
+}
+
+cars <- transform(mtcars, gear = factor(gear, levels = c(5, 3, 4)))
+
+test_that("every chart draws, and its axes name what they show", {
+  y_is <- c("Bar Chart" = "Mean(mpg)", "Stacked Bar Chart" = "Mean(mpg)", "Line Chart" = "Mean(mpg)",
+            "Area Chart" = "Mean(mpg)", "Scatter Chart" = "cyl",
+            "Horizontal Bar Chart" = "cyl", "Horizontal Stacked Bar Chart" = "cyl",
+            "Multiple Pie Chart" = NA)
+  for (r in names(y_is)) {
+    info <- chart_info(safePivot(cars, "cyl", "gear", "mpg", "Mean", renderer = r))
+    expect_equal(info$title, "Mean(mpg) vs gear by cyl", info = r)
+    if (!is.na(y_is[[r]])) expect_equal(info$y, y_is[[r]], info = r)
+    expect_equal(info$n, if (r == "Scatter Chart") 1 else 3, info = r)
+    expect_false(any(grepl("cloud", unlist(info$buttons), ignore.case = TRUE)), info = r)
+    expect_equal(browser_errors(), character(), info = r)
+  }
+})
+
+test_that("factor levels get a category axis, numbers a continuous one", {
+  expect_equal(chart_info(safePivot(cars, "cyl", "gear", "mpg", "Mean", "Bar Chart"))$type, "category")
+  expect_equal(chart_info(safePivot(mtcars, "cyl", "gear", "mpg", "Mean", "Bar Chart"))$type, "linear")
+})
+
+test_that("the user's titles win and survive a resize", {
+  w <- safePivot(cars, "cyl", "gear", "mpg", "Mean", "Bar Chart",
+                 plotly_layout = list(title = "My title", yaxis = list(title = "Miles")))
+  expect_equal(chart_info(w)[c("title", "x", "y")], list(title = "My title", x = "gear", y = "Miles"))
+
+  browser_eval("document.querySelector('.html-widget').style.width = '800px'")
+  Sys.sleep(0.4)
+  after <- browser_eval("(function () { var f = document.querySelector('.js-plotly-plot')._fullLayout;
+                          return {title: f.title.text, y: f.yaxis.title.text, width: f.width}; })()")
+  expect_equal(after$title, "My title")
+  expect_equal(after$y, "Miles")
+  expect_lt(after$width, 800)
+  expect_equal(browser_errors(), character())
+})
+
+test_that("a heatmap uses the palette sent by R", {
+  browser_show(safePivot(cars, "cyl", "gear", "mpg", "Mean", "Heatmap", heatmap_palette = "green"))
+  colours <- browser_eval("$('td.pvtVal').map(function () { return this.style.backgroundColor; }).get()")
+  high <- paste0("rgb(", paste(grDevices::col2rgb(safePivot(cars)$x$heatmap_colours[[3]]), collapse = ", "), ")")
+  expect_true(high %in% unlist(colours))
+})

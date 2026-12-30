@@ -210,6 +210,10 @@
                     responsive: false,
                     displaylogo: false,
                     displayModeBar: true,
+                    // Plotly 4 offers an upload to Plotly's cloud by default.
+                    // The data stay here unless the user asks for the button.
+                    showSendToCloud: false,
+                    plotlyServerURL: "",
                     toImageButtonOptions: {
                         format: "png", filename: "safePivot_chart",
                         width: null, height: null, scale: 2 // null: as on screen

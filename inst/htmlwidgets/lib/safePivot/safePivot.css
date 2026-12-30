@@ -102,7 +102,7 @@
 }
 
 /* Renderer selector cell */
-.safePivot-wrapper table.pvtUi td.pvtUiCell:first-child {
+.safePivot-wrapper table.pvtUi > tbody > tr:first-child > td.pvtUiCell:first-child {
   padding: 0;
 }
 
