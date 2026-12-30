@@ -39,7 +39,8 @@ safePivot_dependencies <- function() {
 #' @param data A data frame.
 #' @param rows Character vector of initial row variables.
 #' @param cols Character vector of initial column variables.
-#' @param vals Character vector of initial value variable. In v0.1, use one value variable.
+#' @param vals Name of the initial value variable. The widget shows one value
+#'   variable at a time: of several, the first (with a message).
 #' @param aggregator Initial aggregator; see [safePivot-aggregators].
 #' @param renderer Initial renderer. One of `"Table"`, `"Heatmap"`,
 #'   `"Row Heatmap"`, `"Col Heatmap"`, `"Bar Chart"`,
@@ -161,6 +162,11 @@ safePivot <- function(
   rows <- safe_pivot_vars(rows, data, "rows")
   cols <- safe_pivot_vars(cols, data, "cols")
   vals <- safe_pivot_vars(vals, data, "vals")
+  if (length(vals) > 1) {
+    message("The widget shows one value variable at a time: `", vals[[1]], "`. ",
+            "safe_pivot_compute() gives a table with all of them.")
+    vals <- vals[1]
+  }
   aggregator <- safe_pivot_check_aggregator(aggregator)
   renderer <- safe_pivot_check_choice(renderer, safe_pivot_renderers, "renderer")
   heatmap_palette <- safe_pivot_check_choice(

@@ -10,8 +10,8 @@
 #'
 #' @param data A data frame.
 #' @param rows,cols Names of the row and column variables.
-#' @param vals Name of the value variable. Not needed for `"Count"` and the
-#'   count fractions.
+#' @param vals Name of the value variable, or of several. Not needed for
+#'   `"Count"` and the count fractions.
 #' @param aggregator Aggregator name; see [safePivot-aggregators].
 #' @param missing_label Label for missing categorical values. Text equal to
 #'   this label is a missing value too.
@@ -19,6 +19,10 @@
 #'   category with the name `missing_label`? If `FALSE` they form an `NA` group.
 #' @param respect_factor_order Order factors by their levels? If `FALSE` they
 #'   are ordered as text.
+#' @param totals Add totals? `TRUE` for all; `"row"` for the total of each row
+#'   (the last column of `wide`), `"col"` for the total of each column (the last
+#'   row). Totals are computed from the records, not from the cells: the total
+#'   of `"Mean"` is the mean of all records of that row.
 #'
 #' @section What counts as missing, a number, and zero:
 #' * Missing: `NA`, `NaN`, blank text, the texts `"NA"`, `"NaN"`, `"null"`,
@@ -41,11 +45,19 @@
 #' of `wide` are named by the values of the column variables, joined by
 #' `" | "`; a name that is already taken gets a suffix (`.1`, `.2`).
 #'
-#' @return A list with
+#' @section Several value variables:
+#' `long` gets a column `.variable`, and `wide` one block of columns per
+#' variable, named `variable | column`. The widget shows one variable at a time.
+#'
+#' @return A list of class `safe_pivot` with
 #' * `long`: a data frame with one line per cell that has records, holding the
 #'   row and column variables and `.value`;
-#' * `wide`: a data frame laid out as the table on screen;
-#' * `config`: the settings used.
+#' * `wide`: a data frame laid out as the table on screen. With `totals`, the
+#'   last row and column are called `Totals`; the first row variable then becomes
+#'   text, unless it is a factor;
+#' * `totals`: `NULL`, or a list of data frames `row`, `col` and `grand`;
+#' * `config`: the settings used;
+#' * `layout`: which columns and rows of `wide` hold what, used for export.
 #'
 #' @seealso [safe_pivot_compute_from_config()] for the state of a widget in
 #'   Shiny, [safe_pivot_write_xlsx()] and [safe_pivot_write_csv()] for export.
@@ -60,6 +72,9 @@
 #' safe_pivot_compute(d, "plot", "site", "yield", "N zero")$wide
 #' safe_pivot_compute(d, "plot", "site", "yield", "N missing")$wide
 #'
+#' # Totals, and two value variables.
+#' safe_pivot_compute(mtcars, "cyl", "gear", c("mpg", "hp"), "Mean", totals = TRUE)$wide
+#'
 #' @export
 safe_pivot_compute <- function(
     data,
@@ -69,11 +84,13 @@ safe_pivot_compute <- function(
     aggregator = "Median",
     missing_label = "(Missing)",
     show_missing_category = TRUE,
-    respect_factor_order = TRUE
+    respect_factor_order = TRUE,
+    totals = FALSE
 ) {
   data <- safe_pivot_as_data(data)
   aggregator <- safe_pivot_check_aggregator(aggregator)
   spec <- safe_pivot_aggregator_spec(aggregator)
+  totals <- safe_pivot_check_totals(totals)
   rows <- safe_pivot_vars(rows, data, "rows")
   cols <- safe_pivot_vars(cols, data, "cols")
   vals <- safe_pivot_vars(vals, data, "vals")
@@ -81,31 +98,70 @@ safe_pivot_compute <- function(
   if (spec$needs_value && length(vals) == 0) {
     stop("`vals` is required for aggregator '", aggregator, "'.", call. = FALSE)
   }
+  # Aggregators that need no value give one table, whatever `vals` holds.
+  used <- if (spec$needs_value) vals else character()
 
-  classify <- function(nm) {
+  vars <- unique(c(rows, cols, used))
+  columns <- lapply(vars, function(nm) {
     safe_pivot_column(data[[nm]], missing_label, show_missing_category, respect_factor_order)
-  }
-  vars <- unique(c(rows, cols, if (spec$needs_value) vals[[1]]))
-  columns <- stats::setNames(lapply(vars, classify), vars)
+  })
+  names(columns) <- vars
+  safe_pivot_warn_dates(columns[used], spec)
 
-  value <- if (spec$needs_value) columns[[vals[[1]]]]
-  if (!is.null(value) && value$is_date && spec$format != "text" &&
-      (spec$family == "stat" || spec$measure %in% c("zero", "non_zero", "sum"))) {
-    warning("Dates are not numbers: '", aggregator, "' of `", vals[[1]], "` is NA.",
-            call. = FALSE)
-  }
-
+  all <- safe_pivot_groups(list(), nrow(data))
   row <- safe_pivot_groups(columns[rows], nrow(data))
   col <- safe_pivot_groups(columns[cols], nrow(data))
-  cells <- safe_pivot_cells(value, row, col, spec)
+
+  # One set of cells per value variable (a single one if none is needed).
+  # Totals are the same computation without the row or column groups.
+  values <- if (length(used)) columns[used] else list(NULL)
+  over <- function(row, col) lapply(values, safe_pivot_cells, row = row, col = col, spec = spec)
+  long <- function(row, col, rows, cols) {
+    safe_pivot_long(columns, rows, cols, row, col, over(row, col), if (length(used) > 1) used)
+  }
+
+  cells <- over(row, col)
+  row_totals <- if ("row" %in% totals && length(cols)) over(row, all)
+  col_totals <- if ("col" %in% totals && length(rows)) over(all, col)
+  grand <- over(all, all)
+
+  wide <- safe_pivot_wide(columns, rows, cols, row, col, cells, used, row_totals, col_totals, grand)
 
   res <- list(
-    long = safe_pivot_long(columns, rows, cols, row, col, cells),
-    wide = safe_pivot_wide(columns, rows, cols, row, col, cells),
-    config = list(rows = rows, cols = cols, vals = vals, aggregator = aggregator)
+    long = long(row, col, rows, cols),
+    wide = wide$data,
+    totals = if (length(totals)) {
+      list(
+        row = if ("row" %in% totals) long(row, all, rows, character()),
+        col = if ("col" %in% totals) long(all, col, character(), cols),
+        grand = long(all, all, character(), character())
+      )
+    },
+    config = list(rows = rows, cols = cols, vals = vals, aggregator = aggregator),
+    layout = wide$layout
   )
   class(res) <- "safe_pivot"
   res
+}
+
+safe_pivot_check_totals <- function(totals) {
+  if (is.logical(totals) && length(totals) == 1 && !is.na(totals)) {
+    return(if (totals) c("row", "col") else character())
+  }
+  if (!is.character(totals) || !all(totals %in% c("row", "col"))) {
+    stop("`totals` must be TRUE, FALSE, \"row\", \"col\" or c(\"row\", \"col\").", call. = FALSE)
+  }
+  totals
+}
+
+# One warning, however many cells or variables.
+safe_pivot_warn_dates <- function(columns, spec) {
+  wants_numbers <- spec$family == "stat" || spec$measure %in% c("zero", "non_zero", "sum")
+  dates <- names(columns)[vapply(columns, `[[`, NA, "is_date")]
+  if (wants_numbers && length(dates)) {
+    warning("Dates are not numbers, so '", spec$name, "' has no value for: ",
+            paste(dates, collapse = ", "), call. = FALSE)
+  }
 }
 
 # The values of the grouping variables `vars`, one line per group.
@@ -121,26 +177,88 @@ safe_pivot_data_frame <- function(x, names, n) {
   structure(x, row.names = seq_len(n), class = "data.frame")
 }
 
-safe_pivot_long <- function(columns, rows, cols, row, col, cells) {
+# `cells` is a list with one element per value variable; `variables` holds
+# their names when there are several.
+safe_pivot_long <- function(columns, rows, cols, row, col, cells, variables) {
   by_row <- safe_pivot_group_values(columns, rows, row)
   by_col <- safe_pivot_group_values(columns, setdiff(cols, rows), col)
+  # The same cells have records, whatever the value variable.
+  at_row <- rep(cells[[1]]$row, length(cells))
+  at_col <- rep(cells[[1]]$col, length(cells))
+
   parts <- c(
-    lapply(by_row, function(x) x[cells$row]),
-    lapply(by_col, function(x) x[cells$col]),
-    list(cells$value)
+    lapply(by_row, function(x) x[at_row]),
+    lapply(by_col, function(x) x[at_col]),
+    if (length(variables)) list(rep(variables, each = length(cells[[1]]$row))),
+    list(unlist(lapply(cells, `[[`, "value"), use.names = FALSE))
   )
-  vars <- c(names(by_row), names(by_col))
+  names <- c(names(by_row), names(by_col), if (length(variables)) ".variable", ".value")
   # A variable may itself be called .value.
-  safe_pivot_data_frame(parts, make.unique(c(vars, ".value")), length(cells$value))
+  safe_pivot_data_frame(parts, make.unique(names), length(at_row))
 }
 
-safe_pivot_wide <- function(columns, rows, cols, row, col, cells) {
-  by_row <- safe_pivot_group_values(columns, rows, row)
-  m <- matrix(cells$value[NA_integer_], row$n, col$n)
-  m[cbind(cells$row, cells$col)] <- cells$value
-  blocks <- lapply(seq_len(col$n), function(j) m[, j])
-  labels <- if (length(cols)) safe_pivot_column_names(columns[cols], col) else ".value"
-  safe_pivot_data_frame(c(as.list(by_row), blocks), make.unique(c(rows, labels)), row$n)
+safe_pivot_wide <- function(columns, rows, cols, row, col, cells, variables,
+                            row_totals, col_totals, grand) {
+  blank <- cells[[1]]$value[NA_integer_]
+  labels <- if (length(cols)) safe_pivot_column_names(columns[cols], col)
+
+  # One block of columns per value variable: cells, then the row totals.
+  block <- function(k) {
+    m <- matrix(blank, row$n, col$n)
+    m[cbind(cells[[k]]$row, cells[[k]]$col)] <- cells[[k]]$value
+    if (!is.null(col_totals)) {
+      # Every column group has records, so its totals are complete.
+      m <- rbind(m, col_totals[[k]]$value)
+    }
+    out <- lapply(seq_len(col$n), function(j) m[, j])
+    if (!is.null(row_totals)) {
+      total <- c(row_totals[[k]]$value, if (!is.null(col_totals)) grand[[k]]$value)
+      out <- c(out, list(total))
+    }
+    out
+  }
+  blocks <- lapply(seq_along(cells), block)
+
+  names <- c(labels, if (!is.null(row_totals)) "Totals")
+  if (length(variables) > 1) {
+    names <- unlist(lapply(variables, function(v) {
+      if (length(names)) paste(v, names, sep = " | ") else v
+    }))
+  } else if (length(cols) == 0) {
+    names <- ".value"
+  }
+
+  by_row <- as.list(safe_pivot_group_values(columns, rows, row))
+  if (!is.null(col_totals)) {
+    by_row <- lapply(by_row, function(x) x[c(seq_len(row$n), NA)])
+    by_row[[1]] <- safe_pivot_add_label(by_row[[1]], "Totals", columns[[rows[[1]]]]$is_number)
+  }
+
+  n_row <- row$n + !is.null(col_totals)
+  data <- safe_pivot_data_frame(
+    c(by_row, unlist(blocks, recursive = FALSE)), make.unique(c(rows, names)), n_row
+  )
+
+  width <- length(blocks[[1]])
+  start <- length(rows) + (seq_along(blocks) - 1) * width
+  layout <- list(
+    row_cols = seq_along(rows),
+    blocks = lapply(start, function(s) s + seq_len(col$n)),
+    total_cols = if (!is.null(row_totals)) start + width else integer(),
+    total_row = if (!is.null(col_totals)) n_row else integer()
+  )
+  list(data = data, layout = layout)
+}
+
+# Put `label` in the last place of a row variable.
+safe_pivot_add_label <- function(x, label, is_number) {
+  if (is.factor(x)) {
+    levels(x) <- union(levels(x), label)
+  } else {
+    x <- if (is_number) safe_pivot_number_text(as.numeric(x)) else as.character(x)
+  }
+  x[length(x)] <- label
+  x
 }
 
 # Names of the wide columns: the labels of the column variables.
@@ -214,7 +332,8 @@ safe_pivot_compute_from_config <- function(
     default_exclusions = NULL,
     missing_label = "(Missing)",
     show_missing_category = TRUE,
-    respect_factor_order = TRUE
+    respect_factor_order = TRUE,
+    totals = FALSE
 ) {
   data <- safe_pivot_as_data(data)
 
@@ -250,7 +369,8 @@ safe_pivot_compute_from_config <- function(
     aggregator = aggregator,
     missing_label = missing_label,
     show_missing_category = show_missing_category,
-    respect_factor_order = respect_factor_order
+    respect_factor_order = respect_factor_order,
+    totals = totals
   )
 
   res$config$inclusions <- inclusions

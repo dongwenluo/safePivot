@@ -193,7 +193,8 @@ expect_parity <- function(data, rows, cols = NULL, vals, aggregators = all_aggre
         res <- suppressWarnings(do.call(safe_pivot_compute, c(
           list(data, rows = rows, cols = cols, vals = vals, aggregator = agg), args
         )))
-        table_difference(shown[[agg]], res, rows, cols, agg)
+        table_difference(shown[[agg]], res, rows, cols, agg) %||%
+          totals_difference(shown[[agg]], data, rows, cols, vals, agg, args)
       },
       error = function(e) paste("error:", conditionMessage(e))
     )
@@ -231,14 +232,52 @@ table_difference <- function(shown, res, rows, cols, agg) {
   b <- browser_number(as.vector(screen), agg)
   r <- unlist(lapply(mine, function(x) if (agg == "List unique values") as.character(x) else as.numeric(x)),
               use.names = FALSE)
-  same <- if (is.character(b)) {
-    is.na(b) == is.na(r) & (is.na(b) | b == r)
-  } else {
-    is.na(b) == is.na(r) & (is.na(b) | abs(b - r) <= 1e-9 * pmax(abs(b), abs(r)))
-  }
+  same <- same_values(b, r)
   if (all(same)) return(NULL)
   k <- which(!same)[[1]]
   sprintf("%d of %d cells, first: browser %s, R %s", sum(!same), length(same), b[[k]], r[[k]])
+}
+
+# NULL when the totals on screen equal those of R, in `wide` and in `totals`.
+totals_difference <- function(shown, data, rows, cols, vals, agg, args) {
+  res <- suppressWarnings(do.call(safe_pivot_compute, c(
+    list(data, rows = rows, cols = cols, vals = vals, aggregator = agg, totals = TRUE), args
+  )))
+  wide <- as.list(res$wide)
+  n <- nrow(res$wide)
+  mine <- unname(wide[-seq_along(rows)])
+  last <- mine[[length(mine)]]
+  # The grand total closes the row of column totals; without column variables
+  # it is that whole row.
+  pairs <- list(
+    "row totals" = list(shown$row_totals, last[-n]),
+    "row totals (long)" = list(shown$row_totals, res$totals$row$.value),
+    "grand total" = list(shown$grand, last[[n]]),
+    "grand total (long)" = list(shown$grand, res$totals$grand$.value)
+  )
+  if (length(cols)) {
+    pairs[["column totals"]] <- list(
+      shown$col_totals, vapply(mine[-length(mine)], function(x) as.character(x[[n]]), "")
+    )
+    pairs[["column totals (long)"]] <- list(shown$col_totals, res$totals$col$.value)
+  }
+  for (what in names(pairs)) {
+    p <- pairs[[what]]
+    b <- browser_number(p[[1]], agg)
+    r <- if (is.character(b)) as.character(p[[2]]) else as.numeric(p[[2]])
+    if (length(b) != length(r) || !all(same_values(b, r))) {
+      return(paste0(what, ": browser ", paste(utils::head(b, 4), collapse = ", "),
+                    "; R ", paste(utils::head(r, 4), collapse = ", ")))
+    }
+  }
+  NULL
+}
+
+# Element by element: both empty, or equal up to rounding error.
+same_values <- function(b, r) {
+  is.na(b) == is.na(r) & (is.na(b) | if (is.character(b)) b == r else {
+    abs(b - r) <= 1e-9 * pmax(abs(b), abs(r))
+  })
 }
 
 # Labels on screen and in R. R may write a number in another way, writes NA
