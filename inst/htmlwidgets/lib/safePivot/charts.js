@@ -20,8 +20,7 @@
         "Horizontal Stacked Bar Chart": { type: "bar", barmode: "relative", flip: true },
         "Line Chart": { type: "scatter" },
         "Area Chart": { type: "scatter", stackgroup: 1 },
-        "Scatter Chart": { points: true },
-        "Multiple Pie Chart": { type: "pie", flip: true }
+        "Scatter Chart": { points: true }
     };
 
     lib.isChart = function (name) {
@@ -76,6 +75,19 @@
         return continuous ? "-" : "category";
     }
 
+    // Percentages carry a percent sign, as in the table. Fractions are 0 to 1
+    // inside PivotTable.js, the other percentages 0 to 100.
+    function measureFormat(x, pivotData) {
+        var spec = x.aggregator_info.filter(function (s) {
+            return s.name === pivotData.aggregatorName;
+        })[0];
+        if (!spec || spec.format !== "percent")
+            return {};
+        return spec.family === "fraction"
+            ? { tickformat: ",.0%", hoverformat: ".1%" }
+            : { ticksuffix: "%", hoverformat: ".1f" };
+    }
+
     function makeLayout(el, x, chart, pivotData) {
         var measure = measureName(pivotData);
         var rows = pivotData.rowAttrs;
@@ -121,12 +133,12 @@
         if (chart.points) {
             layout.xaxis = axis(cols.join(" / "), axisType(cols, x));
             layout.yaxis = axis(rows.join(" / "), axisType(rows, x));
-        } else if (chart.flip && chart.type === "bar") {
-            layout.xaxis = axis(measure);
+        } else if (chart.flip) {
+            layout.xaxis = $.extend(axis(measure), measureFormat(x, pivotData));
             layout.yaxis = axis(rows.join(" / "), axisType(rows, x));
-        } else if (chart.type !== "pie") {
+        } else {
             layout.xaxis = axis(cols.join(" / "), axisType(cols, x));
-            layout.yaxis = axis(measure);
+            layout.yaxis = $.extend(axis(measure), measureFormat(x, pivotData));
         }
 
         return layout;
@@ -150,7 +162,7 @@
         return [trace];
     }
 
-    function traces(chart, pivotData, layout) {
+    function traces(chart, pivotData) {
         function keys(x) { return x.length ? x : [[]]; }
         var rowKeys = keys(pivotData.getRowKeys());
         var colKeys = keys(pivotData.getColKeys());
@@ -161,7 +173,7 @@
         var series = chart.flip ? colKeys : rowKeys;
         var points = chart.flip ? rowKeys : colKeys;
 
-        var out = series.map(function (s) {
+        return series.map(function (s) {
             var values = points.map(function (p) {
                 var v = pivotData.getAggregator(chart.flip ? p : s, chart.flip ? s : p).value();
                 return lib.isNumber(v) ? v : null;
@@ -169,33 +181,12 @@
             var names = points.map(function (p) { return label(p) || " "; });
             var trace = { name: label(s) || measureName(pivotData), type: chart.type };
 
-            if (chart.type === "pie") {
-                trace.values = values;
-                trace.labels = names.length > 1 ? names : [measureName(pivotData)];
-                trace.scalegroup = 1;
-                trace.hoverinfo = "label+value";
-                trace.textinfo = "none";
-            } else {
-                trace.x = chart.flip ? values : names;
-                trace.y = chart.flip ? names : values;
-                if (chart.flip) trace.orientation = "h";
-                if (chart.stackgroup) trace.stackgroup = chart.stackgroup;
-            }
+            trace.x = chart.flip ? values : names;
+            trace.y = chart.flip ? names : values;
+            if (chart.flip) trace.orientation = "h";
+            if (chart.stackgroup) trace.stackgroup = chart.stackgroup;
             return trace;
         });
-
-        if (chart.type === "pie") {
-            var nCol = Math.ceil(Math.sqrt(out.length));
-            layout.grid = { columns: nCol, rows: Math.ceil(out.length / nCol) };
-            out.forEach(function (trace, i) {
-                trace.domain = { row: Math.floor(i / nCol), column: i % nCol };
-                if (out.length > 1)
-                    trace.title = { text: trace.name };
-            });
-            if (points.length === 1)
-                layout.showlegend = false;
-        }
-        return out;
     }
 
     // Renderers in the form PivotTable.js expects, for widget `el`.
@@ -205,7 +196,7 @@
         Object.keys(charts).forEach(function (name) {
             out[name] = function (pivotData) {
                 var layout = makeLayout(el, x, charts[name], pivotData);
-                var data = traces(charts[name], pivotData, layout);
+                var data = traces(charts[name], pivotData);
                 var config = $.extend(true, {
                     responsive: false,
                     displaylogo: false,

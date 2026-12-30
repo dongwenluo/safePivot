@@ -119,3 +119,8 @@ test_that("safePivot passes starting filters to the widget", {
   )
   expect_error(safePivot(iris, exclusions = list("setosa")), "named list")
 })
+
+test_that("the removed pie chart points to its replacement", {
+  expect_error(safePivot(mtcars, renderer = "Multiple Pie Chart"), "removed.*Stacked Bar Chart")
+  expect_false(any(grepl("Pie", safePivot(mtcars)$x$allowed_renderers)))
+})

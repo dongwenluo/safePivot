@@ -21,8 +21,7 @@ safe_pivot_heatmap_renderers <- c(
 
 safe_pivot_chart_renderers <- c(
   "Bar Chart", "Stacked Bar Chart", "Horizontal Bar Chart",
-  "Horizontal Stacked Bar Chart", "Line Chart", "Area Chart", "Scatter Chart",
-  "Multiple Pie Chart"
+  "Horizontal Stacked Bar Chart", "Line Chart", "Area Chart", "Scatter Chart"
 )
 
 safe_pivot_renderers <- c(

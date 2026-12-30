@@ -61,7 +61,7 @@ variable at a time: of several, the first (with a message).}
 \code{"Row Heatmap"}, \code{"Col Heatmap"}, \code{"Bar Chart"},
 \code{"Stacked Bar Chart"}, \code{"Horizontal Bar Chart"},
 \code{"Horizontal Stacked Bar Chart"}, \code{"Line Chart"}, \code{"Area Chart"},
-\code{"Scatter Chart"}, or \code{"Multiple Pie Chart"}.}
+or \code{"Scatter Chart"}.}
 
 \item{missing_label}{Label for missing categorical values. Text equal to
 this label is a missing value too.}

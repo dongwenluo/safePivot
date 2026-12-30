@@ -56,8 +56,13 @@ those of 0.2.0. These cases differ:
 
 ## Charts
 
+* `"Multiple Pie Chart"` is removed. Its slices suggested parts of a whole, which
+  means, medians and most other summaries are not, and it could not show zeros,
+  missing or negative values. Use `"Stacked Bar Chart"`, for shares with an
+  aggregator such as `"Count as Fraction of Columns"`.
 * Plotly 4.4.0 (was 1.58.5, with known security problems). Its new button that
   uploads a chart to Plotly's cloud is switched off.
+* The axis of a percentage shows percent signs (fractions ran from 0 to 1).
 * The titles in `plotly_layout` are used; they caused an error or were lost.
 * Horizontal bar charts and scatter charts named the wrong variable on an axis.
 * Factor levels that look like numbers get an axis with only those levels.

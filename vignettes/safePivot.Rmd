@@ -124,8 +124,11 @@ safePivot(
 ![Bar chart of mean mpg by gears, one bar per cylinder count](figures/chart.png){width=1200px style="max-width:100%"}
 
 The other charts are `"Stacked Bar Chart"`, `"Horizontal Bar Chart"`,
-`"Horizontal Stacked Bar Chart"`, `"Line Chart"`, `"Area Chart"`,
-`"Scatter Chart"` and `"Multiple Pie Chart"`.
+`"Horizontal Stacked Bar Chart"`, `"Line Chart"`, `"Area Chart"`
+and `"Scatter Chart"`. There is no pie chart: its slices suggest parts of a whole,
+which means, medians and most other summaries are not. To show shares, use
+`"Stacked Bar Chart"` with `"Count as Fraction of Columns"` or
+`"Sum as Fraction of Columns"`.
 
 # Order of rows and columns
 

@@ -46,7 +46,7 @@ safePivot_dependencies <- function() {
 #'   `"Row Heatmap"`, `"Col Heatmap"`, `"Bar Chart"`,
 #'   `"Stacked Bar Chart"`, `"Horizontal Bar Chart"`,
 #'   `"Horizontal Stacked Bar Chart"`, `"Line Chart"`, `"Area Chart"`,
-#'   `"Scatter Chart"`, or `"Multiple Pie Chart"`.
+#'   or `"Scatter Chart"`.
 #' @inheritParams safe_pivot_compute
 #' @param numeric_digits Number of decimals shown (0 to 15).
 #' @param show_row_totals Whether to show row totals in table renderers.
@@ -169,6 +169,10 @@ safePivot <- function(
     vals <- vals[1]
   }
   aggregator <- safe_pivot_check_aggregator(aggregator)
+  if (identical(renderer, "Multiple Pie Chart")) {
+    stop("The pie chart was removed in safePivot 0.3.0. Use `renderer = \"Stacked Bar Chart\"`; ",
+         "for shares, with an aggregator such as \"Count as Fraction of Columns\".", call. = FALSE)
+  }
   renderer <- safe_pivot_check_choice(renderer, safe_pivot_renderers, "renderer")
   heatmap_palette <- safe_pivot_check_choice(
     heatmap_palette, names(safe_pivot_palettes), "heatmap_palette"
