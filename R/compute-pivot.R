@@ -87,6 +87,16 @@ safe_pivot_compute <- function(
     respect_factor_order = TRUE,
     totals = FALSE
 ) {
+  safe_pivot_build(
+    data, rows, cols, vals, aggregator, missing_label, show_missing_category,
+    respect_factor_order, totals
+  )
+}
+
+# safe_pivot_compute() plus the sort order chosen on screen.
+safe_pivot_build <- function(data, rows, cols, vals, aggregator, missing_label,
+                             show_missing_category, respect_factor_order, totals,
+                             row_order = "key_a_to_z", col_order = "key_a_to_z") {
   data <- safe_pivot_as_data(data)
   aggregator <- safe_pivot_check_aggregator(aggregator)
   spec <- safe_pivot_aggregator_spec(aggregator)
@@ -120,6 +130,9 @@ safe_pivot_compute <- function(
     safe_pivot_long(columns, rows, cols, row, col, over(row, col), if (length(used) > 1) used)
   }
 
+  if (row_order != "key_a_to_z") row <- safe_pivot_reorder(row, over(row, all)[[1]]$value, row_order)
+  if (col_order != "key_a_to_z") col <- safe_pivot_reorder(col, over(all, col)[[1]]$value, col_order)
+
   cells <- over(row, col)
   row_totals <- if ("row" %in% totals && length(cols)) over(row, all)
   col_totals <- if ("col" %in% totals && length(rows)) over(all, col)
@@ -142,6 +155,18 @@ safe_pivot_compute <- function(
   )
   class(res) <- "safe_pivot"
   res
+}
+
+# Renumber groups by their totals, as PivotTable.js does: empty totals are the
+# lowest, and equal ones stay in the order of the records.
+safe_pivot_reorder <- function(groups, total, order) {
+  if (is.character(total)) total <- match(seq_along(total), safe_pivot_natural_order(total))
+  total[is.na(total)] <- -Inf
+  if (order == "value_z_to_a") total <- -total
+  new <- order(total, groups$first)
+  groups$id <- match(groups$id, new)
+  groups$first <- groups$first[new]
+  groups
 }
 
 safe_pivot_check_totals <- function(totals) {
@@ -275,7 +300,7 @@ safe_pivot_column_names <- function(columns, groups) {
 
 #' Compute pivot result from a Shiny safePivot config
 #'
-#' Rows, columns, values, aggregator, and filters are read from `config`
+#' Rows, columns, values, aggregator, filters and sort order are read from `config`
 #' exactly as the browser sent them. The `default_*` arguments are only used
 #' when `config` is `NULL` (before the widget has reported its state), so
 #' clearing a field in the browser gives an empty field here too.
@@ -361,7 +386,13 @@ safe_pivot_compute_from_config <- function(
     respect_factor_order = respect_factor_order
   )
 
-  res <- safe_pivot_compute(
+  # Orders other than by name come from the sort arrows of the widget.
+  order_of <- function(x) {
+    x <- unlist(x)
+    if (length(x) == 1 && x %in% c("value_a_to_z", "value_z_to_a")) x else "key_a_to_z"
+  }
+
+  res <- safe_pivot_build(
     data[keep, , drop = FALSE],
     rows = config$rows,
     cols = config$cols,
@@ -370,7 +401,9 @@ safe_pivot_compute_from_config <- function(
     missing_label = missing_label,
     show_missing_category = show_missing_category,
     respect_factor_order = respect_factor_order,
-    totals = totals
+    totals = totals,
+    row_order = order_of(config$rowOrder),
+    col_order = order_of(config$colOrder)
   )
 
   res$config$inclusions <- inclusions

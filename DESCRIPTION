@@ -15,6 +15,7 @@ Imports:
 Suggests: 
     callr,
     chromote,
+    data.table,
     httpuv,
     jsonlite,
     knitr,

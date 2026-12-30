@@ -35,6 +35,8 @@ HTMLWidgets.widget({
                 vals: lib.asArray(config.vals),
                 aggregatorName: config.aggregatorName || null,
                 rendererName: config.rendererName || null,
+                rowOrder: config.rowOrder || "key_a_to_z",
+                colOrder: config.colOrder || "key_a_to_z",
                 inclusions: cleanFilters(config.inclusions),
                 exclusions: cleanFilters(config.exclusions)
             };

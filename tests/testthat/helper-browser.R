@@ -19,7 +19,7 @@ skip_if_no_browser <- function() {
           chromote::default_chrome_args(), "--no-sandbox", "--disable-dev-shm-usage"
         )))
         s <- chromote::ChromoteSession$new(width = 1200, height = 900)
-        withr_defer_session(s)
+        browser_close_at_end(s)
         s
       },
       error = function(e) conditionMessage(e)
@@ -37,7 +37,7 @@ skip_if_no_browser <- function() {
 }
 
 # Close the browser when R ends.
-withr_defer_session <- function(session) {
+browser_close_at_end <- function(session) {
   reg.finalizer(browser_env, function(e) try(session$parent$close(), silent = TRUE), onexit = TRUE)
 }
 
@@ -94,6 +94,11 @@ browser_errors <- function() {
 # Returns a named list of tables from read_table().
 browser_tables <- function(widget, aggregators) {
   browser_show(widget)
+  browser_read(aggregators)
+}
+
+# The same for the widget that is already there.
+browser_read <- function(aggregators) {
   js <- sprintf("(async function (names) {
     var el = document.querySelector('.html-widget');
     var pause = function (ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); };
@@ -123,7 +128,7 @@ browser_tables <- function(widget, aggregators) {
       });
     }
     return JSON.stringify(out);
-  })(%s)", jsonlite::toJSON(aggregators))
+  })(%s)", jsonlite::toJSON(as.list(aggregators), auto_unbox = TRUE))
   out <- jsonlite::fromJSON(browser_eval(js, await = TRUE), simplifyVector = FALSE)
   stopifnot(identical(vapply(out, `[[`, "", "shown"), aggregators))
   names(out) <- aggregators

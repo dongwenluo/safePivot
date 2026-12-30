@@ -149,3 +149,25 @@ test_that("only a true zero is marked as an observed zero", {
   expect_false(grepl("cell-zero", css[1]))
   expect_match(css[2], "cell-zero")
 })
+
+test_that("sorting by value on screen also sorts the R result", {
+  d <- ordinary()
+  d$y[d$row == "mid"] <- NA # an empty total
+  d$k <- rep(c("p", "q", "r", "s"), length.out = nrow(d)) # equal totals of Count
+  # Not for lists of values: PivotTable.js compares those texts in its own way.
+  for (agg in c("Sum", "Median", "Count")) {
+    for (clicks in 1:2) {
+      w <- safePivot(d, if (agg == "Count") "k" else "row", "col", "y", aggregator = agg)
+      browser_show(w)
+      for (i in seq_len(clicks)) {
+        browser_eval("$('.pvtRowOrder').click(); $('.pvtColOrder').click(); 1")
+        Sys.sleep(0.1)
+      }
+      config <- browser_config()
+      expect_equal(config$rowOrder, c("value_a_to_z", "value_z_to_a")[clicks])
+      shown <- browser_read(agg)[[1]]
+      res <- safe_pivot_compute_from_config(d, config)
+      expect_null(table_difference(shown, res, unlist(config$rows), "col", agg), label = paste(agg, clicks))
+    }
+  }
+})
