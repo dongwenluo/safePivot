@@ -59,3 +59,22 @@ test_that("a heatmap uses the palette sent by R", {
   high <- paste0("rgb(", paste(grDevices::col2rgb(safePivot(cars)$x$heatmap_colours[[3]]), collapse = ", "), ")")
   expect_true(high %in% unlist(colours))
 })
+
+test_that("the colours of the Excel export are those of the screen", {
+  for (r in c("Heatmap", "Row Heatmap", "Col Heatmap")) {
+    browser_show(safePivot(cars, "cyl", "gear", "mpg", "Mean", r, heatmap_palette = "blue"))
+    js <- "JSON.stringify($('table.pvtTable %s').map(function () { return this.style.backgroundColor || 'none'; }).get())"
+    screen <- jsonlite::fromJSON(browser_eval(sprintf(js, "td.pvtVal, td.rowTotal")))
+    screen <- matrix(screen, nrow = 3, byrow = TRUE)
+
+    m <- as.matrix(safe_pivot_compute(cars, "cyl", "gear", "mpg", "Mean", totals = "row")$wide[-1])
+    opts <- list(heatmap = TRUE, scope = names(which(safe_pivot_heatmap_renderers == r)),
+                 palette = "blue", mode = "none", total_fill = NA_character_)
+    excel <- safe_pivot_cell_styles(m, is.na(m), integer(), 4, opts)$fill
+
+    expect_equal(is.na(excel), screen == "none", info = r, ignore_attr = TRUE)
+    rgb <- function(x) sapply(regmatches(x, gregexpr("[0-9]+", x)), as.numeric)
+    shown <- !is.na(excel)
+    expect_lte(max(abs(grDevices::col2rgb(excel[shown]) - rgb(screen[shown]))), 1, label = r)
+  }
+})
