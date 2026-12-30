@@ -2,18 +2,31 @@
 % Please edit documentation in R/export.R
 \name{safe_pivot_write_rds}
 \alias{safe_pivot_write_rds}
-\title{Write pivot result to RDS}
+\alias{safe_pivot_write_rdata}
+\title{Write a pivot result to RDS or RData}
 \usage{
 safe_pivot_write_rds(pivot_result, file)
+
+safe_pivot_write_rdata(pivot_result, file, object_name = "pivot_result")
 }
 \arguments{
-\item{pivot_result}{A result object returned by \code{safe_pivot_compute()}.}
+\item{pivot_result}{A result of \code{\link[=safe_pivot_compute]{safe_pivot_compute()}} or
+\code{\link[=safe_pivot_compute_from_config]{safe_pivot_compute_from_config()}}.}
 
-\item{file}{Output \code{.rds} file path.}
+\item{file}{Output file path.}
+
+\item{object_name}{Name of the object saved inside the \code{.RData} file.}
 }
 \value{
 Invisibly returns \code{file}.
 }
 \description{
-Write pivot result to RDS
+Write a pivot result to RDS or RData
+}
+\examples{
+res <- safe_pivot_compute(iris, "Species", vals = "Sepal.Length", aggregator = "Mean")
+file <- tempfile(fileext = ".rds")
+safe_pivot_write_rds(res, file)
+readRDS(file)$wide
+
 }

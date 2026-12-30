@@ -125,3 +125,66 @@ test_that("CSV holds the wide or the long table", {
     expect_equal(utils::read.csv(file, check.names = FALSE), res[[which]])
   }
 })
+
+test_that("export helpers write CSV, RDS, RData, and Excel files", {
+  res <- safe_pivot_compute(
+    iris,
+    rows = "Species",
+    vals = "Sepal.Length",
+    aggregator = "Median"
+  )
+
+  csv_file <- tempfile(fileext = ".csv")
+  rds_file <- tempfile(fileext = ".rds")
+  rdata_file <- tempfile(fileext = ".RData")
+  xlsx_file <- tempfile(fileext = ".xlsx")
+
+  safe_pivot_write_csv(res, csv_file, which = "wide")
+  expect_true(file.exists(csv_file))
+  expect_gt(file.info(csv_file)$size, 0)
+
+  csv_read <- utils::read.csv(csv_file, check.names = FALSE)
+  expect_true("Species" %in% names(csv_read))
+
+  safe_pivot_write_rds(res, rds_file)
+  expect_true(file.exists(rds_file))
+  expect_gt(file.info(rds_file)$size, 0)
+
+  rds_read <- readRDS(rds_file)
+  expect_safe_pivot_result(rds_read)
+
+  safe_pivot_write_rdata(
+    res,
+    rdata_file,
+    object_name = "safePivot_result"
+  )
+  expect_true(file.exists(rdata_file))
+  expect_gt(file.info(rdata_file)$size, 0)
+
+  env <- new.env(parent = emptyenv())
+  load(rdata_file, envir = env)
+  expect_true(exists("safePivot_result", envir = env))
+  expect_safe_pivot_result(get("safePivot_result", envir = env))
+
+  skip_if_not_installed("openxlsx")
+
+  safe_pivot_write_xlsx(res, xlsx_file)
+  expect_true(file.exists(xlsx_file))
+  expect_gt(file.info(xlsx_file)$size, 0)
+})
+
+test_that("export helpers validate export options", {
+  res <- safe_pivot_compute(
+    iris,
+    rows = "Species",
+    vals = "Sepal.Length",
+    aggregator = "Median"
+  )
+
+  csv_file <- tempfile(fileext = ".csv")
+
+  expect_error(
+    safe_pivot_write_csv(res, csv_file, which = "bad"),
+    "which|wide|long"
+  )
+})

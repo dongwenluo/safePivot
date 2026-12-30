@@ -2,12 +2,13 @@
 % Please edit documentation in R/export.R
 \name{safe_pivot_write_csv}
 \alias{safe_pivot_write_csv}
-\title{Write pivot result to CSV}
+\title{Write a pivot result to CSV}
 \usage{
 safe_pivot_write_csv(pivot_result, file, which = c("wide", "long"))
 }
 \arguments{
-\item{pivot_result}{A result object returned by \code{safe_pivot_compute()}.}
+\item{pivot_result}{A result of \code{\link[=safe_pivot_compute]{safe_pivot_compute()}} or
+\code{\link[=safe_pivot_compute_from_config]{safe_pivot_compute_from_config()}}.}
 
 \item{file}{Output file path.}
 
@@ -17,5 +18,12 @@ safe_pivot_write_csv(pivot_result, file, which = c("wide", "long"))
 Invisibly returns \code{file}.
 }
 \description{
-Write pivot result to CSV
+Write a pivot result to CSV
+}
+\examples{
+res <- safe_pivot_compute(mtcars, "cyl", "gear", "mpg", "Mean")
+file <- tempfile(fileext = ".csv")
+safe_pivot_write_csv(res, file)
+read.csv(file, check.names = FALSE)
+
 }

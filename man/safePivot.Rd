@@ -52,24 +52,10 @@ safePivot(
 
 \item{cols}{Character vector of initial column variables.}
 
-\item{vals}{Character vector of initial value variable. In v0.1, use one value variable.}
+\item{vals}{Name of the initial value variable. The widget shows one value
+variable at a time: of several, the first (with a message).}
 
-\item{aggregator}{Initial aggregator name. One of \code{"Count"},
-\code{"Count unique"}, \code{"List unique values"}, \code{"N non-missing"},
-\code{"N missing"}, \code{"Non-missing \%"}, \code{"Missing \%"},
-\code{"Non-missing \% within Cell"}, \code{"Missing \% within Cell"},
-\code{"Non-missing \% of Row"}, \code{"Non-missing \% of Column"},
-\code{"Non-missing \% of Total"}, \code{"Missing \% of Row"},
-\code{"Missing \% of Column"}, \code{"Missing \% of Total"}, \code{"N zero"},
-\code{"N non-zero"}, \code{"Zero \% within Cell"}, \code{"Non-zero \% within Cell"},
-\code{"Zero \% of Row"}, \code{"Zero \% of Column"}, \code{"Zero \% of Total"},
-\code{"Non-zero \% of Row"}, \code{"Non-zero \% of Column"},
-\code{"Non-zero \% of Total"}, \code{"Mean"}, \code{"Median"}, \code{"Sum"},
-\code{"Sum as Fraction of Total"}, \code{"Sum as Fraction of Rows"},
-\code{"Sum as Fraction of Columns"}, \code{"Count as Fraction of Total"},
-\code{"Count as Fraction of Rows"}, \code{"Count as Fraction of Columns"},
-\code{"Min"}, \code{"Max"}, \code{"Range"}, \code{"Variance"}, \code{"SD"}, \code{"SE"},
-\code{"CV \%"}, \code{"Q1"}, \code{"Q3"}, or \code{"IQR"}.}
+\item{aggregator}{Initial aggregator; see \link{safePivot-aggregators}.}
 
 \item{renderer}{Initial renderer. One of \code{"Table"}, \code{"Heatmap"},
 \code{"Row Heatmap"}, \code{"Col Heatmap"}, \code{"Bar Chart"},
@@ -77,13 +63,16 @@ safePivot(
 \code{"Horizontal Stacked Bar Chart"}, \code{"Line Chart"}, \code{"Area Chart"},
 \code{"Scatter Chart"}, or \code{"Multiple Pie Chart"}.}
 
-\item{missing_label}{Label used for missing categorical values.}
+\item{missing_label}{Label for missing categorical values. Text equal to
+this label is a missing value too.}
 
-\item{show_missing_category}{Whether missing categorical values should be shown as a category.}
+\item{show_missing_category}{Show missing text, factor levels and dates as a
+category with the name \code{missing_label}? If \code{FALSE} they form an \code{NA} group.}
 
-\item{respect_factor_order}{Whether R factor levels should control display order.}
+\item{respect_factor_order}{Order factors by their levels? If \code{FALSE} they
+are ordered as text.}
 
-\item{numeric_digits}{Number of digits used for displayed numeric values.}
+\item{numeric_digits}{Number of decimals shown (0 to 15).}
 
 \item{show_row_totals}{Whether to show row totals in table renderers.}
 
@@ -101,8 +90,8 @@ formatting to pivot table cells.}
 \item{conditional_format_mode}{Conditional formatting mode. One of
 \code{"none"}, \code{"value"}, \code{"data_quality"}, or \code{"both"}.
 \code{"none"} applies no extra formatting. \code{"value"} highlights high and
-low numeric values. \code{"data_quality"} highlights empty cells and zero
-values. \code{"both"} combines value and data-quality formatting.}
+low values, \code{"data_quality"} highlights cells that are exactly zero, and
+\code{"both"} does both. Cells with nothing to show are hatched in all three.}
 
 \item{high_threshold}{Relative threshold for high-value cell formatting.
 Values are scaled from 0 to 1 within the displayed pivot table.}
@@ -119,7 +108,8 @@ sizing controls used by chart renderers.}
 \item{plot_font_size, plot_title_size, axis_title_size, axis_tick_size, legend_font_size}{Font sizes used by Plotly chart renderers.}
 
 \item{plotly_layout}{Optional named list of Plotly layout values merged into
-the default chart layout.}
+the default chart layout. Your values win, also for titles:
+\code{list(title = "My title", yaxis = list(title = "Yield (t/ha)"))}.}
 
 \item{plotly_config}{Optional named list of Plotly config values merged into
 the default chart config.}

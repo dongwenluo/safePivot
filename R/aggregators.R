@@ -150,3 +150,73 @@ safe_pivot_aggregator_info_for_js <- function() {
   })
 }
 
+
+
+# ------------------------------------------------------------
+# Help page, built from the table above
+# ------------------------------------------------------------
+
+# What the browser and R compute, in words.
+safe_pivot_describe_aggregator <- function(spec) {
+  what <- c(missing = "missing values", non_missing = "non-missing values",
+            zero = "values equal to 0", non_zero = "numbers other than 0")
+  of <- c(cell = "of the cell", row = "of the row", col = "of the column", total = "of the table")
+  stat <- c(
+    "Mean" = "Mean", "Median" = "Median", "Sum" = "Sum", "Min" = "Smallest number",
+    "Max" = "Largest number", "Range" = "Largest minus smallest number",
+    "Variance" = "Variance (divided by n - 1)", "SD" = "Standard deviation",
+    "SE" = "Standard error of the mean: SD / sqrt(n)",
+    "CV %" = "Coefficient of variation: 100 * SD / mean; empty when the mean is 0",
+    "Q1" = "First quartile (`quantile()` type 7)", "Q3" = "Third quartile (`quantile()` type 7)",
+    "IQR" = "Q3 - Q1"
+  )
+  switch(
+    spec$family,
+    count = "Number of records",
+    count_unique = "Number of different non-missing values",
+    list = "The different non-missing values, in order",
+    n = paste("Number of", what[[spec$measure]]),
+    percent = paste0(
+      "Number of ", what[[spec$measure]], " in the cell, as % of the ",
+      if (spec$measure %in% c("zero", "non_zero")) "numbers " else "records ", of[[spec$scope]]
+    ),
+    fraction = paste0(
+      if (spec$measure == "sum") "Sum of the cell as % of the sum " else "Records of the cell as % of the records ",
+      of[[spec$scope]]
+    ),
+    stat = stat[[spec$name]]
+  )
+}
+
+# Roxygen lines of the table in ?`safePivot-aggregators`.
+safe_pivot_aggregator_table <- function() {
+  reg <- safe_pivot_aggregator_registry()
+  text <- vapply(seq_len(nrow(reg)), function(i) safe_pivot_describe_aggregator(as.list(reg[i, ])), "")
+  paste(c(
+    "@section List:", "", "| Aggregator | Value of a cell |", "|---|---|",
+    paste0("| `\"", reg$name, "\"` | ", text, " |")
+  ), collapse = "\n")
+}
+
+#' Aggregators
+#'
+#' The values that `aggregator` accepts in [safePivot()] and
+#' [safe_pivot_compute()], and the choices in the widget. The browser and R
+#' read the same list.
+#'
+#' @eval safe_pivot_aggregator_table()
+#'
+#' @section Rules:
+#' * Percentages and fractions run from 0 to 100 in R results.
+#' * A cell without numbers has no summary, no percentage of zeros and no
+#'   fraction of a sum: it is empty (`NA`), never 0. Counts can be 0.
+#' * Variance, SD, SE and CV % need two numbers or more.
+#' * `"Missing %"` and `"Non-missing %"` are older names of the percentages
+#'   within a cell and are still accepted.
+#'
+#' What counts as missing, a number and zero is defined in
+#' [safe_pivot_compute()].
+#'
+#' @name safePivot-aggregators
+#' @keywords documentation
+NULL

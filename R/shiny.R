@@ -104,14 +104,15 @@ safePivotExportUI <- function(id, height = "600px", formats = c("csv", "xlsx")) 
   ns <- shiny::NS(id)
 
   htmltools::tagList(
-    safePivotOutput(ns("pivot"), height = height),
+    # Above the table: its height is fixed, so below there would be a gap.
     htmltools::div(
       class = "safePivot-downloads",
-      style = "display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem;",
+      style = "display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem;",
       lapply(formats, function(f) {
         shiny::downloadButton(ns(f), paste("Download", safe_pivot_export_formats[[f]]))
       })
-    )
+    ),
+    safePivotOutput(ns("pivot"), height = height)
   )
 }
 

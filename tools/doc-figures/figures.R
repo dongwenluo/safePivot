@@ -36,38 +36,34 @@ badge_dat <- data.frame(
                            "2026-01-03 08:00:00"))
 )
 
-iris2 <- iris
-iris2$Species <- factor(iris2$Species, levels = c("virginica", "versicolor", "setosa"))
 
 # name, widget, where it is used, optional action for shoot.js
 figures <- list(
-  list(name = "basic", targets = c("readme", "vignette"),
+  list(name = "basic", targets = c("vignette"),
        widget = safePivot(iris, rows = "Species", vals = "Sepal.Length",
                           aggregator = "Median", renderer = "Table")),
   list(name = "heatmap", targets = c("readme", "vignette"),
        widget = safePivot(mtcars, rows = "cyl", cols = "gear", vals = "mpg",
                           aggregator = "Mean", renderer = "Heatmap",
                           heatmap_palette = "green")),
-  list(name = "chart", targets = c("readme", "vignette"),
+  list(name = "chart", targets = c("vignette"),
        widget = safePivot(mtcars, rows = "cyl", cols = "gear", vals = "mpg",
                           aggregator = "Mean", renderer = "Bar Chart",
-                          plot_default_height = 520)),
-  list(name = "badges", targets = c("readme", "vignette"), crop = "unused",
+                          plot_default_height = 520,
+                          plotly_layout = list(title = "Fuel use",
+                                               yaxis = list(title = "Miles per gallon")))),
+  list(name = "badges", targets = c("vignette"), crop = "unused",
        widget = safePivot(badge_dat, vals = "score", aggregator = "Mean",
                           unused_layout = "top")),
-  list(name = "factor-order", targets = c("readme"),
-       widget = safePivot(iris2, rows = "Species", vals = "Sepal.Length",
-                          aggregator = "Median", renderer = "Table",
-                          respect_factor_order = TRUE)),
   list(name = "conditional-format", targets = c("readme", "vignette"),
        widget = safePivot(quality_dat, rows = "row", cols = "col", vals = "y",
                           aggregator = "Sum", renderer = "Table",
                           conditional_format = TRUE,
                           conditional_format_mode = "both")),
-  list(name = "filters", targets = c("readme", "vignette"), open_filter = "Species",
+  list(name = "filters", targets = c("vignette"), open_filter = "Species",
        widget = safePivot(iris, rows = "Species", vals = "Sepal.Length",
                           aggregator = "Mean", exclusions = list(Species = "setosa"))),
-  list(name = "wide-layout", targets = c("readme", "vignette"),
+  list(name = "wide-layout", targets = c("vignette"),
        widget = safePivot(mtcars, rows = "cyl", cols = "gear",
                           unused_layout = "left", aggregator = "Count"))
 )
@@ -99,10 +95,8 @@ extract_chunk <- function(file, marker) {
 }
 
 apps <- list(
-  list(name = "shiny-export", targets = list("readme"),
-       code = extract_chunk("README.Rmd", "downloadButton(\"download_csv\", \"Download CSV\")")),
   list(name = "shiny-export-app", targets = list("vignette"),
-       code = extract_chunk("vignettes/using-safePivot-in-shiny.Rmd", "safePivot export example"))
+       code = extract_chunk("vignettes/using-safePivot-in-shiny.Rmd", "safePivotExportUI("))
 )
 
 for (a in apps) {

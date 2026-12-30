@@ -2,7 +2,7 @@
 % Please edit documentation in R/compute-pivot.R
 \name{safe_pivot_compute}
 \alias{safe_pivot_compute}
-\title{Compute pivot result in R}
+\title{Compute a pivot table in R}
 \usage{
 safe_pivot_compute(
   data,
@@ -11,40 +11,102 @@ safe_pivot_compute(
   vals = NULL,
   aggregator = "Median",
   missing_label = "(Missing)",
-  show_missing_category = TRUE
+  show_missing_category = TRUE,
+  respect_factor_order = TRUE,
+  totals = FALSE
 )
 }
 \arguments{
 \item{data}{A data frame.}
 
-\item{rows}{Character vector of row variables.}
+\item{rows, cols}{Names of the row and column variables.}
 
-\item{cols}{Character vector of column variables.}
+\item{vals}{Name of the value variable, or of several. Not needed for
+\code{"Count"} and the count fractions.}
 
-\item{vals}{Character vector of value variables.}
+\item{aggregator}{Aggregator name; see \link{safePivot-aggregators}.}
 
-\item{aggregator}{Aggregator name.}
+\item{missing_label}{Label for missing categorical values. Text equal to
+this label is a missing value too.}
 
-\item{missing_label}{Label for missing categorical values.}
+\item{show_missing_category}{Show missing text, factor levels and dates as a
+category with the name \code{missing_label}? If \code{FALSE} they form an \code{NA} group.}
 
-\item{show_missing_category}{Whether missing categorical values are shown as a level.}
+\item{respect_factor_order}{Order factors by their levels? If \code{FALSE} they
+are ordered as text.}
+
+\item{totals}{Add totals? \code{TRUE} for all; \code{"row"} for the total of each row
+(the last column of \code{wide}), \code{"col"} for the total of each column (the last
+row). Totals are computed from the records, not from the cells: the total
+of \code{"Mean"} is the mean of all records of that row.}
 }
 \value{
-A list with \code{long}, \code{wide}, and \code{config}.
+A list of class \code{safe_pivot} with
+\itemize{
+\item \code{long}: a data frame with one line per cell that has records, holding the
+row and column variables and \code{.value};
+\item \code{wide}: a data frame laid out as the table on screen. With \code{totals}, the
+last row and column are called \code{Totals}; the first row variable then becomes
+text, unless it is a factor;
+\item \code{totals}: \code{NULL}, or a list of data frames \code{row}, \code{col} and \code{grand};
+\item \code{config}: the settings used;
+\item \code{layout}: which columns and rows of \code{wide} hold what, used for export.
+}
 }
 \description{
-Compute pivot result in R
+Gives the table that \code{\link[=safePivot]{safePivot()}} shows for the same settings: the same
+rows and columns, in the same order, with the same values.
 }
-\details{
-safePivot distinguishes empty pivot cells, observed missing values, and
-observed numeric zero values. An empty pivot cell means no records exist for
-that row-column combination and is returned as \code{NA} after widening. An
-observed missing value means a record exists but the selected value is \code{NA};
-this contributes to \verb{N missing}. Zero and non-zero aggregators use finite
-numeric non-missing values only.
+\section{What counts as missing, a number, and zero}{
 
-Missing and non-missing percentages use observed record counts as
-denominators. Zero and non-zero percentages use numeric non-missing counts
-as denominators. Sum fraction aggregators use numeric sums as denominators,
-while count fraction aggregators use observed record counts as denominators.
+\itemize{
+\item Missing: \code{NA}, \code{NaN}, blank text, the texts \code{"NA"}, \code{"NaN"}, \code{"null"},
+\code{"undefined"} and \code{"-"}, and \code{missing_label}.
+\item Numbers: finite numbers, logical values (0 and 1), and text or factor
+labels that hold a number. A factor counts by its labels, not by its level
+codes. \code{Inf} is a value but not a number. Dates are not numbers: numeric
+summaries of them are \code{NA}, with a warning.
+\item Zero: exactly 0.
+}
+}
+
+\section{Empty, missing and zero}{
+
+A combination of row and column without records is \code{NA} in \code{wide} and absent
+from \code{long}. A record whose value is missing counts in \code{"N missing"}. A cell
+without numbers has no numeric summary, no percentage of zeros and no
+fraction of a sum: these are \code{NA}, never 0. Percentages run from 0 to 100.
+}
+
+\section{Order and names}{
+
+Groups come in the order of the factor levels, then numbers, then text with
+the numbers in it read as numbers (\code{a1}, \code{a2}, \code{a10}), then \code{NA}. The columns
+of \code{wide} are named by the values of the column variables, joined by
+\code{" | "}; a name that is already taken gets a suffix (\code{.1}, \code{.2}).
+}
+
+\section{Several value variables}{
+
+\code{long} gets a column \code{.variable}, and \code{wide} one block of columns per
+variable, named \code{variable | column}. The widget shows one variable at a time.
+}
+
+\examples{
+safe_pivot_compute(mtcars, rows = "cyl", cols = "gear", vals = "mpg",
+                   aggregator = "Mean")$wide
+
+# Missing is not zero: B has one missing value, C no record at all.
+d <- data.frame(plot = c("A", "A", "B"), site = c("x", "y", "x"),
+                yield = c(0, 5, NA))
+safe_pivot_compute(d, "plot", "site", "yield", "N zero")$wide
+safe_pivot_compute(d, "plot", "site", "yield", "N missing")$wide
+
+# Totals, and two value variables.
+safe_pivot_compute(mtcars, "cyl", "gear", c("mpg", "hp"), "Mean", totals = TRUE)$wide
+
+}
+\seealso{
+\code{\link[=safe_pivot_compute_from_config]{safe_pivot_compute_from_config()}} for the state of a widget in
+Shiny, \code{\link[=safe_pivot_write_xlsx]{safe_pivot_write_xlsx()}} and \code{\link[=safe_pivot_write_csv]{safe_pivot_write_csv()}} for export.
 }

@@ -14,7 +14,9 @@ safe_pivot_compute_from_config(
   default_inclusions = NULL,
   default_exclusions = NULL,
   missing_label = "(Missing)",
-  show_missing_category = TRUE
+  show_missing_category = TRUE,
+  respect_factor_order = TRUE,
+  totals = FALSE
 )
 }
 \arguments{
@@ -34,16 +36,26 @@ or when \code{config} has no aggregator.}
 \item{default_inclusions, default_exclusions}{Default filters used when
 \code{config} is \code{NULL}. Use the same values passed to \code{safePivot()}.}
 
-\item{missing_label}{Label for missing categorical values.}
+\item{missing_label}{Label for missing categorical values. Text equal to
+this label is a missing value too.}
 
-\item{show_missing_category}{Whether missing categorical values are shown as a level.}
+\item{show_missing_category}{Show missing text, factor levels and dates as a
+category with the name \code{missing_label}? If \code{FALSE} they form an \code{NA} group.}
+
+\item{respect_factor_order}{Order factors by their levels? If \code{FALSE} they
+are ordered as text.}
+
+\item{totals}{Add totals? \code{TRUE} for all; \code{"row"} for the total of each row
+(the last column of \code{wide}), \code{"col"} for the total of each column (the last
+row). Totals are computed from the records, not from the cells: the total
+of \code{"Mean"} is the mean of all records of that row.}
 }
 \value{
-A list with \code{long}, \code{wide}, and \code{config}. \code{config} also holds the
-\code{inclusions} and \code{exclusions} that were applied.
+As \code{\link[=safe_pivot_compute]{safe_pivot_compute()}}. \code{config} also holds the \code{inclusions} and
+\code{exclusions} that were applied, and the \code{renderer} on screen.
 }
 \description{
-Rows, columns, values, aggregator, and filters are read from \code{config}
+Rows, columns, values, aggregator, filters and sort order are read from \code{config}
 exactly as the browser sent them. The \verb{default_*} arguments are only used
 when \code{config} is \code{NULL} (before the widget has reported its state), so
 clearing a field in the browser gives an empty field here too.
@@ -52,8 +64,9 @@ clearing a field in the browser gives an empty field here too.
 Filters follow PivotTable.js: \code{exclusions} and \code{inclusions} are named lists
 of values per variable. A row is dropped when its value is listed in
 \code{exclusions}, or when its variable has \code{inclusions} and the value is not
-listed there. Variables not present in \code{data} are ignored. Missing values
-match \code{missing_label} for categorical variables and \code{"null"} otherwise.
+listed there. Variables not present in \code{data} are ignored. Numbers are
+compared as numbers. Missing values match \code{missing_label} for categorical
+variables and \code{"null"} otherwise.
 }
 \examples{
 res <- safe_pivot_compute_from_config(

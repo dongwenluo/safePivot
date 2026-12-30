@@ -1,18 +1,33 @@
 Package: safePivot
-Title: Safe Drag-and-Drop Pivot Tables for Shiny and HTML Widgets
-Version: 0.2.0
-Authors@R: 
-    person("Dongwen", "Luo", , "dongwen.luo@agresearch.co.nz", role = c("aut", "cre"))
-Description: Provides a safe PivotTable.js htmlwidget for interactive drag-and-drop tabulation, summary aggregation, heatmaps, lightweight Plotly charts, Shiny configuration capture, and reproducible export helpers.
+Title: Drag-and-Drop Pivot Tables with Reproducible Results
+Version: 0.3.0
+Authors@R: c(
+    person("Dongwen", "Luo", , "dongwen.luo@agresearch.co.nz", role = c("aut", "cre")),
+    person("Nicolas", "Kruchten", role = c("ctb", "cph"),
+           comment = "PivotTable.js library"),
+    person("Datacratic", role = "cph",
+           comment = "PivotTable.js library"),
+    person("OpenJS Foundation and other contributors", role = c("ctb", "cph"),
+           comment = "jQuery and jQuery UI libraries"),
+    person("Plotly, Inc.", role = "cph",
+           comment = "plotly.js library")
+  )
+Description: An interactive pivot table for the browser, R Markdown and
+    'Shiny', based on the 'PivotTable.js' library
+    <https://pivottable.js.org>, with heatmaps and 'Plotly' charts. Empty
+    cells, missing values and zeros are kept apart, factor levels keep their
+    order, and the table on screen can be computed again in R, with the same
+    filters and values, and written to CSV and 'Excel' files.
 License: MIT + file LICENSE
-Encoding: UTF-8
-Roxygen: list(markdown = TRUE)
+Copyright: file inst/COPYRIGHTS
+URL: https://dongwenluo.github.io/safePivot/, https://github.com/dongwenluo/safePivot
+BugReports: https://github.com/dongwenluo/safePivot/issues
 Depends:
     R (>= 4.1.0)
-Imports: 
+Imports:
     htmltools,
     htmlwidgets
-Suggests: 
+Suggests:
     callr,
     chromote,
     data.table,
@@ -23,8 +38,9 @@ Suggests:
     rmarkdown,
     shiny,
     testthat (>= 3.0.0)
-Config/testthat/edition: 3
-URL: https://dongwenluo.github.io/safePivot/, https://github.com/dongwenluo/safePivot
-BugReports: https://github.com/dongwenluo/safePivot/issues
 VignetteBuilder: knitr
-Config/roxygen2/version: 8.0.0
+Config/roxygen2/version: 8.1.2
+Config/testthat/edition: 3
+Config/testthat/parallel: true
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
