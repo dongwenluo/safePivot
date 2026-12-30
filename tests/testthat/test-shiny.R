@@ -4,6 +4,22 @@ skip_if_not_installed("shiny")
 
 read_csv <- function(file) utils::read.csv(file, check.names = FALSE)
 
+# A library that holds the package under test, for a second R process.
+# devtools::test() only loads the source: then it is installed first.
+library_under_test <- function() {
+  path <- system.file(package = "safePivot")
+  if (file.exists(file.path(path, "Meta", "package.rds"))) {
+    return(dirname(path))
+  }
+  lib <- tempfile("library-")
+  dir.create(lib)
+  utils::install.packages(
+    normalizePath(test_path("..", "..")), lib = lib, repos = NULL, type = "source",
+    INSTALL_opts = c("--no-docs", "--no-test-load"), quiet = TRUE
+  )
+  lib
+}
+
 test_that("before the widget reports, the module uses the widget's arguments", {
   shiny::testServer(
     safePivotExportServer,
@@ -86,6 +102,7 @@ test_that("in a real app, the files hold the table on screen", {
   skip_if_not_installed("callr")
 
   port <- httpuv::randomPort()
+  log <- tempfile(fileext = ".log")
   app <- callr::r_bg(
     function(port, lib, paths) {
       .libPaths(paths)
@@ -101,17 +118,18 @@ test_that("in a real app, the files hold the table on screen", {
         port = port, launch.browser = FALSE
       )
     },
-    list(port, dirname(system.file(package = "safePivot")), .libPaths())
+    list(port, library_under_test(), .libPaths()),
+    stdout = log, stderr = "2>&1"
   )
   on.exit(app$kill(), add = TRUE)
 
   url <- paste0("http://127.0.0.1:", port)
-  for (i in 1:100) {
+  for (i in 1:300) {
     up <- tryCatch({ close(url(url, "rb")); TRUE }, error = function(e) FALSE, warning = function(w) FALSE)
-    if (up) break
+    if (up || !app$is_alive()) break
     Sys.sleep(0.1)
   }
-  expect_true(up)
+  if (!up) stop("The app did not start:\n", paste(readLines(log), collapse = "\n"))
 
   loaded <- s$Page$loadEventFired(wait_ = FALSE)
   s$Page$navigate(url, wait_ = FALSE)
