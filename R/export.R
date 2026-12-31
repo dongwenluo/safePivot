@@ -1,10 +1,23 @@
-#' Write pivot result to CSV
+# ============================================================
+# export.R
+# Write pivot results to files.
+# ============================================================
+
+#' Write a pivot result to CSV
 #'
-#' @param pivot_result A result object returned by `safe_pivot_compute()`.
+#' @param pivot_result A result of [safe_pivot_compute()] or
+#'   [safe_pivot_compute_from_config()].
 #' @param file Output file path.
 #' @param which Which result table to write: `"wide"` or `"long"`.
 #'
 #' @return Invisibly returns `file`.
+#'
+#' @examples
+#' res <- safe_pivot_compute(mtcars, "cyl", "gear", "mpg", "Mean")
+#' file <- tempfile(fileext = ".csv")
+#' safe_pivot_write_csv(res, file)
+#' read.csv(file, check.names = FALSE)
+#'
 #' @export
 safe_pivot_write_csv <- function(pivot_result, file, which = c("wide", "long")) {
   which <- match.arg(which)
@@ -12,265 +25,148 @@ safe_pivot_write_csv <- function(pivot_result, file, which = c("wide", "long")) 
   invisible(file)
 }
 
-safe_pivot_xlsx_palette <- function(palette = "blue_white_red") {
+# Place of each value between the lowest and the highest (0 to 1), NA for
+# empty cells and when all values are equal: then nothing is high or low.
+safe_pivot_scale <- function(x) {
+  ok <- is.finite(x)
+  if (!any(ok)) {
+    return(rep(NA_real_, length(x)))
+  }
+  low <- min(x[ok])
+  high <- max(x[ok])
+  if (low == high) {
+    return(rep(NA_real_, length(x)))
+  }
+  ifelse(ok, (x - low) / (high - low), NA_real_)
+}
+
+# Heatmap colours, as lib.heatmapScale() in format.js; NA stays NA.
+safe_pivot_heat_colours <- function(t, palette) {
+  rgb <- grDevices::col2rgb(safe_pivot_palettes[[palette]])
+  out <- rep(NA_character_, length(t))
+  ok <- !is.na(t)
+  upper <- t[ok] > 0.5
+  from <- rgb[, 1 + upper, drop = FALSE]
+  to <- rgb[, 2 + upper, drop = FALSE]
+  part <- 2 * t[ok] - upper
+  mixed <- round(from + (to - from) * rep(part, each = 3))
+  out[ok] <- grDevices::rgb(mixed[1, ], mixed[2, ], mixed[3, ], maxColorValue = 255)
+  out
+}
+
+# Number format of an aggregator, as shown on screen. Percentages are kept as
+# 0 to 100, the numbers of the R result, with the sign added by the format.
+safe_pivot_xlsx_format <- function(aggregator, digits) {
+  spec <- if (length(aggregator)) safe_pivot_aggregator_spec(aggregator)
+  if (is.null(spec)) {
+    return("GENERAL")
+  }
   switch(
-    palette,
-    "blue" = c("#F7FBFF", "#C6DBEF", "#6BAED6"),
-    "yellow_orange" = c("#FFFFE5", "#FEE391", "#FDAE6B"),
-    "green" = c("#F7FCF5", "#C7E9C0", "#74C476"),
-    "green_red" = c("#D1FAE5", "#FFF7ED", "#F87171"),
-    "blue_white_red" = c("#7777FF", "#FFFFFF", "#FF7777"),
-    c("#7777FF", "#FFFFFF", "#FF7777")
+    spec$format,
+    integer = "0",
+    percent = '0.0"%"',
+    number = if (digits > 0) paste0("0.", strrep("0", digits)) else "0",
+    "GENERAL"
   )
 }
 
-safe_pivot_xlsx_mix_col <- function(col1, col2, t) {
-  t <- max(0, min(1, t))
-  
-  rgb1 <- grDevices::col2rgb(col1)
-  rgb2 <- grDevices::col2rgb(col2)
-  
-  rgb <- round(rgb1 + (rgb2 - rgb1) * t)
-  
-  grDevices::rgb(
-    red = rgb[1, 1],
-    green = rgb[2, 1],
-    blue = rgb[3, 1],
-    maxColorValue = 255
-  )
-}
+# Fill, font colour and weight of every cell of one block of values.
+# `values` is a numeric matrix, `empty` marks its cells without a value.
+# Returns three matrices of the same size; NA means "leave as it is".
+safe_pivot_cell_styles <- function(values, empty, total_row, total_col, opts) {
+  fill <- colour <- matrix(NA_character_, nrow(values), ncol(values))
+  bold <- matrix(FALSE, nrow(values), ncol(values))
+  i <- setdiff(seq_len(nrow(values)), total_row)
+  j <- setdiff(seq_len(ncol(values)), total_col)
 
-safe_pivot_xlsx_heat_col <- function(value, min_value, max_value, palette) {
-  if (!is.finite(value) || !is.finite(min_value) || !is.finite(max_value)) {
-    return(NA_character_)
-  }
-  
-  cols <- safe_pivot_xlsx_palette(palette)
-  
-  if (isTRUE(all.equal(min_value, max_value))) {
-    return(cols[[2]])
-  }
-  
-  t <- (value - min_value) / (max_value - min_value)
-  t <- max(0, min(1, t))
-  
-  if (t <= 0.5) {
-    safe_pivot_xlsx_mix_col(cols[[1]], cols[[2]], t * 2)
-  } else {
-    safe_pivot_xlsx_mix_col(cols[[2]], cols[[3]], (t - 0.5) * 2)
-  }
-}
+  fill[total_row, ] <- fill[, total_col] <- opts$total_fill
+  bold[total_row, ] <- bold[, total_col] <- TRUE
 
-safe_pivot_xlsx_is_empty <- function(x) {
-  if (length(x) == 0 || is.na(x)) {
-    return(TRUE)
-  }
-
-  z <- trimws(as.character(x))
-  z_lower <- tolower(z)
-
-  z == "" || z_lower %in% c("na", "nan", "null", "undefined") || z == "-"
-}
-
-safe_pivot_xlsx_num <- function(x) {
-  if (safe_pivot_xlsx_is_empty(x)) {
-    return(NA_real_)
-  }
-  
-  out <- suppressWarnings(as.numeric(x))
-  
-  if (length(out) == 0 || !is.finite(out)) {
-    NA_real_
-  } else {
-    out
-  }
-}
-
-safe_pivot_xlsx_style_cache <- function() {
-  cache <- new.env(parent = emptyenv())
-  
-  get_style <- function(fill, font_colour = "#111827", bold = FALSE) {
-    key <- paste(fill, font_colour, bold, sep = "|")
-    
-    if (!exists(key, envir = cache, inherits = FALSE)) {
-      args <- list(
-        fgFill = fill,
-        fontColour = font_colour
-      )
-      
-      if (isTRUE(bold)) {
-        args$textDecoration <- "bold"
-      }
-      
-      cache[[key]] <- do.call(openxlsx::createStyle, args)
+  if (opts$heatmap) {
+    paint <- function(i, j) {
+      heat <- safe_pivot_heat_colours(safe_pivot_scale(as.vector(values[i, j])), opts$palette)
+      fill[i, j][!is.na(heat)] <<- heat[!is.na(heat)]
     }
-    
-    cache[[key]]
-  }
-  
-  get_style
-}
-
-safe_pivot_xlsx_apply_styles <- function(
-    wb,
-    sheet,
-    dat,
-    value_cols,
-    include_heatmap = TRUE,
-    include_conditional_format = TRUE,
-    conditional_format_mode = "both",
-    heatmap_palette = "blue_white_red",
-    high_threshold = 0.85,
-    low_threshold = 0.15,
-    empty_fill = "#E5E7EB",
-    zero_fill = "#FEF3C7",
-    high_fill = "#FFF7ED",
-    low_fill = "#EFF6FF"
-) {
-  if (nrow(dat) == 0 || length(value_cols) == 0) {
-    return(invisible(wb))
-  }
-  
-  allowed_modes <- c("none", "value", "data_quality", "both")
-  
-  if (!conditional_format_mode %in% allowed_modes) {
-    stop(
-      "Unsupported conditional_format_mode: ",
-      conditional_format_mode,
-      ". Supported values are: ",
-      paste(allowed_modes, collapse = ", "),
-      call. = FALSE
+    switch(
+      opts$scope,
+      table = paint(i, j),
+      row = for (k in i) paint(k, j),
+      col = for (k in j) paint(i, k)
     )
+    # As on screen, totals have a scale of their own.
+    for (k in total_col) paint(i, k)
+    for (k in total_row) paint(k, j)
   }
-  
-  style <- safe_pivot_xlsx_style_cache()
-  
-  numeric_values <- unlist(
-    lapply(value_cols, function(j) {
-      suppressWarnings(as.numeric(dat[[j]]))
-    }),
-    use.names = FALSE
-  )
-  
-  numeric_values <- numeric_values[is.finite(numeric_values)]
-  
-  has_numeric <- length(numeric_values) > 0
-  min_value <- if (has_numeric) min(numeric_values) else NA_real_
-  max_value <- if (has_numeric) max(numeric_values) else NA_real_
-  
-  data_rows <- seq_len(nrow(dat)) + 1L
-  
-  for (i in seq_len(nrow(dat))) {
-    excel_row <- i + 1L
-    
-    for (j in value_cols) {
-      raw_value <- dat[[j]][[i]]
-      num_value <- safe_pivot_xlsx_num(raw_value)
-      
-      is_empty <- safe_pivot_xlsx_is_empty(raw_value)
-      is_zero <- is.finite(num_value) && isTRUE(all.equal(num_value, 0))
-      
-      cell_style <- NULL
-      
-      if (isTRUE(include_heatmap) && is.finite(num_value) && has_numeric) {
-        fill <- safe_pivot_xlsx_heat_col(
-          value = num_value,
-          min_value = min_value,
-          max_value = max_value,
-          palette = heatmap_palette
-        )
-        
-        if (!is.na(fill)) {
-          cell_style <- style(fill = fill)
-        }
-      }
-      
-      if (isTRUE(include_conditional_format) && conditional_format_mode != "none") {
-        if (is_empty) {
-          cell_style <- style(
-            fill = empty_fill,
-            font_colour = "#6B7280"
-          )
-        } else if (
-          conditional_format_mode %in% c("data_quality", "both") &&
-          is_zero
-        ) {
-          cell_style <- style(
-            fill = zero_fill,
-            font_colour = "#78350F",
-            bold = TRUE
-          )
-        } else if (
-          conditional_format_mode %in% c("value", "both") &&
-          is.finite(num_value) &&
-          has_numeric &&
-          !isTRUE(all.equal(min_value, max_value))
-        ) {
-          t <- (num_value - min_value) / (max_value - min_value)
-          
-          if (t >= high_threshold) {
-            cell_style <- style(
-              fill = high_fill,
-              font_colour = "#111827",
-              bold = TRUE
-            )
-          } else if (t <= low_threshold) {
-            cell_style <- style(
-              fill = low_fill,
-              font_colour = "#1E3A8A",
-              bold = TRUE
-            )
-          }
-        }
-      }
-      
-      if (!is.null(cell_style)) {
-        openxlsx::addStyle(
-          wb = wb,
-          sheet = sheet,
-          style = cell_style,
-          rows = excel_row,
-          cols = j,
-          gridExpand = FALSE,
-          stack = TRUE
-        )
-      }
+
+  if (opts$mode != "none") {
+    x <- values[i, j, drop = FALSE]
+    t <- matrix(safe_pivot_scale(as.vector(x)), nrow(x), ncol(x))
+    mark <- function(which, fill_with, colour_with, bold_with = TRUE) {
+      which <- which & !is.na(which)
+      fill[i, j][which] <<- fill_with
+      colour[i, j][which] <<- colour_with
+      bold[i, j][which] <<- bold_with
     }
+    if (opts$mode %in% c("value", "both")) {
+      mark(t <= opts$low, opts$low_fill, "#1E3A8A")
+      mark(t >= opts$high, opts$high_fill, "#111827")
+    }
+    if (opts$mode %in% c("data_quality", "both")) {
+      mark(x == 0, opts$zero_fill, "#78350F")
+    }
+    mark(empty[i, j, drop = FALSE], opts$empty_fill, "#6B7280", FALSE)
   }
-  
-  invisible(wb)
+
+  list(fill = fill, colour = colour, bold = bold)
 }
 
-#' Write a safePivot result to an Excel workbook
+#' Write a pivot result to an Excel workbook
 #'
-#' @param x A result from `safe_pivot_compute()` / `safe_pivot_compute_from_config()`,
-#'   or a data frame.
+#' Writes the wide table with the number formats and colours of the screen.
+#' Needs the package openxlsx.
+#'
+#' @param x A result of [safe_pivot_compute()] or
+#'   [safe_pivot_compute_from_config()], or a data frame.
 #' @param file Output `.xlsx` file path.
 #' @param sheet Worksheet name.
-#' @param include_heatmap Whether to export heatmap-style cell fills.
-#' @param include_conditional_format Whether to export conditional formatting
-#'   styles.
+#' @param include_heatmap,include_conditional_format Colour the cells as a
+#'   heatmap, and mark high, low, zero and empty cells? `NULL` (the default)
+#'   does as the screen did, when `x` comes from a widget: a heatmap for the
+#'   heatmap renderers, marks for the others. Without a widget, both.
 #' @param conditional_format_mode One of `"none"`, `"value"`,
-#'   `"data_quality"`, or `"both"`.
+#'   `"data_quality"`, or `"both"`; see [safePivot()].
 #' @param heatmap_palette Heatmap palette. One of `"blue"`, `"yellow_orange"`,
 #'   `"green"`, `"green_red"`, or `"blue_white_red"`.
-#' @param high_threshold Relative high-value threshold from 0 to 1.
-#' @param low_threshold Relative low-value threshold from 0 to 1.
-#' @param empty_fill Fill colour for empty / unavailable cells.
-#' @param zero_fill Fill colour for displayed zero cells.
-#' @param high_fill Fill colour for high-value cells.
-#' @param low_fill Fill colour for low-value cells.
+#' @param high_threshold,low_threshold Relative thresholds from 0 to 1 for
+#'   high and low values.
+#' @param empty_fill,zero_fill,high_fill,low_fill Fill colours of cells without
+#'   a value, of zeros, and of high and low values.
 #' @param overwrite Whether to overwrite an existing file.
+#' @param heatmap_scope Scale the heatmap colours over the whole `"table"`,
+#'   within each `"row"`, or within each `"col"`umn. `NULL` (the default)
+#'   follows the renderer on screen, else the whole table.
+#' @param numeric_digits Number of decimals shown for numbers. The cells keep
+#'   their full precision.
+#'
+#' @details
+#' Percentages are written as numbers from 0 to 100 with a percent sign in the
+#' format. With several value variables, each has its own colour scale. Totals
+#' are bold; in a heatmap they are coloured on their own scale.
 #'
 #' @return Invisibly returns `file`.
+#'
+#' @examplesIf requireNamespace("openxlsx", quietly = TRUE)
+#' res <- safe_pivot_compute(mtcars, "cyl", "gear", "mpg", "Mean", totals = TRUE)
+#' file <- tempfile(fileext = ".xlsx")
+#' safe_pivot_write_xlsx(res, file, heatmap_scope = "row", heatmap_palette = "green")
 #'
 #' @export
 safe_pivot_write_xlsx <- function(
     x,
     file,
     sheet = "safePivot",
-    include_heatmap = TRUE,
-    include_conditional_format = TRUE,
+    include_heatmap = NULL,
+    include_conditional_format = NULL,
     conditional_format_mode = "both",
     heatmap_palette = "blue_white_red",
     high_threshold = 0.85,
@@ -279,161 +175,145 @@ safe_pivot_write_xlsx <- function(
     zero_fill = "#FEF3C7",
     high_fill = "#FFF7ED",
     low_fill = "#EFF6FF",
-    overwrite = TRUE
+    overwrite = TRUE,
+    heatmap_scope = NULL,
+    numeric_digits = 3
 ) {
-  if (is.list(x) && !is.null(x$wide)) {
-    dat <- x$wide
-    rows <- safe_pivot_chr(x$config$rows)
-  } else if (is.data.frame(x)) {
+  if (is.data.frame(x)) {
     dat <- x
-    rows <- character()
+    config <- list()
+  } else if (is.list(x) && is.data.frame(x$wide)) {
+    dat <- x$wide
+    config <- x$config
   } else {
-    stop(
-      "`x` must be a data frame or a result from safe_pivot_compute().",
-      call. = FALSE
-    )
+    stop("`x` must be a data frame or a result from safe_pivot_compute().", call. = FALSE)
   }
-  
-  dat <- as.data.frame(dat, stringsAsFactors = FALSE)
-  
   if (nrow(dat) == 0) {
     stop("Cannot write an empty pivot table to xlsx.", call. = FALSE)
   }
-  
   if (!requireNamespace("openxlsx", quietly = TRUE)) {
-    stop(
-      "Package 'openxlsx' is required to write xlsx files.",
-      call. = FALSE
-    )
-  }
-  
-  if (!is.numeric(high_threshold) || length(high_threshold) != 1 ||
-      is.na(high_threshold) || high_threshold < 0 || high_threshold > 1) {
-    stop("`high_threshold` must be a single number between 0 and 1.", call. = FALSE)
-  }
-  
-  if (!is.numeric(low_threshold) || length(low_threshold) != 1 ||
-      is.na(low_threshold) || low_threshold < 0 || low_threshold > 1) {
-    stop("`low_threshold` must be a single number between 0 and 1.", call. = FALSE)
-  }
-  
-  if (low_threshold >= high_threshold) {
-    stop("`low_threshold` must be smaller than `high_threshold`.", call. = FALSE)
-  }
-  
-  allowed_modes <- c("none", "value", "data_quality", "both")
-  
-  if (!conditional_format_mode %in% allowed_modes) {
-    stop(
-      "Unsupported conditional_format_mode: ",
-      conditional_format_mode,
-      ". Supported values are: ",
-      paste(allowed_modes, collapse = ", "),
-      call. = FALSE
-    )
+    stop("Package 'openxlsx' is required to write xlsx files.", call. = FALSE)
   }
 
-  allowed_palettes <- c(
-    "blue",
-    "yellow_orange",
-    "green",
-    "green_red",
-    "blue_white_red"
+  safe_pivot_check_thresholds(high_threshold, low_threshold)
+  mode <- safe_pivot_check_choice(
+    conditional_format_mode, safe_pivot_format_modes, "conditional_format_mode"
+  )
+  palette <- safe_pivot_check_choice(heatmap_palette, names(safe_pivot_palettes), "heatmap_palette")
+  digits <- safe_pivot_check_digits(numeric_digits)
+
+  # What was on screen: the name of the scope for a heatmap, else NA.
+  renderer <- config$renderer
+  on_screen <- if (length(renderer)) {
+    names(safe_pivot_heatmap_renderers)[match(renderer, safe_pivot_heatmap_renderers)]
+  }
+  scope <- heatmap_scope %||% if (length(on_screen) && !is.na(on_screen)) on_screen else "table"
+  scope <- safe_pivot_check_choice(scope, names(safe_pivot_heatmap_renderers), "heatmap_scope")
+  heatmap <- include_heatmap %||% (is.null(on_screen) || !is.na(on_screen))
+  marks <- include_conditional_format %||% (is.null(on_screen) || is.na(on_screen))
+
+  opts <- list(
+    heatmap = isTRUE(heatmap), scope = scope, palette = palette,
+    mode = if (isTRUE(marks)) mode else "none", high = high_threshold, low = low_threshold,
+    empty_fill = empty_fill, zero_fill = zero_fill, high_fill = high_fill, low_fill = low_fill,
+    total_fill = "#EEF2F7"
   )
 
-  if (!heatmap_palette %in% allowed_palettes) {
-    stop(
-      "Unsupported heatmap_palette: ", heatmap_palette,
-      ". Supported values are: ",
-      paste(allowed_palettes, collapse = ", "),
-      call. = FALSE
+  # Results saved by 0.2.0 have no layout.
+  layout <- x$layout
+  if (is.data.frame(x) || is.null(layout)) {
+    row_cols <- which(names(dat) %in% config$rows)
+    layout <- list(
+      row_cols = row_cols, blocks = list(setdiff(seq_along(dat), row_cols)),
+      total_cols = integer(), total_row = integer()
     )
   }
-  
-  row_cols <- match(rows, names(dat))
-  row_cols <- row_cols[!is.na(row_cols)]
-  
-  value_cols <- setdiff(seq_along(dat), row_cols)
-  
+
+  dat <- as.data.frame(dat)
   wb <- openxlsx::createWorkbook()
   openxlsx::addWorksheet(wb, sheet)
-  
-  header_style <- openxlsx::createStyle(
-    fgFill = "#E8F0F0",
-    fontColour = "#111827",
-    textDecoration = "bold",
-    halign = "center"
-  )
-  
   openxlsx::writeData(
-    wb = wb,
-    sheet = sheet,
-    x = dat,
-    startRow = 1,
-    startCol = 1,
-    headerStyle = header_style,
-    keepNA = FALSE
+    wb, sheet, dat, keepNA = FALSE,
+    headerStyle = openxlsx::createStyle(
+      fgFill = "#E8F0F0", fontColour = "#111827", textDecoration = "bold", halign = "center"
+    )
   )
-  
   openxlsx::freezePane(
-    wb = wb,
-    sheet = sheet,
-    firstActiveRow = 2,
-    firstActiveCol = max(length(row_cols), 1) + 1
+    wb, sheet, firstActiveRow = 2, firstActiveCol = max(length(layout$row_cols), 1) + 1
   )
-  
-  openxlsx::setColWidths(
-    wb = wb,
-    sheet = sheet,
-    cols = seq_along(dat),
-    widths = "auto"
-  )
-  
-  safe_pivot_xlsx_apply_styles(
-    wb = wb,
-    sheet = sheet,
-    dat = dat,
-    value_cols = value_cols,
-    include_heatmap = include_heatmap,
-    include_conditional_format = include_conditional_format,
-    conditional_format_mode = conditional_format_mode,
-    heatmap_palette = heatmap_palette,
-    high_threshold = high_threshold,
-    low_threshold = low_threshold,
-    empty_fill = empty_fill,
-    zero_fill = zero_fill,
-    high_fill = high_fill,
-    low_fill = low_fill
-  )
-  
-  openxlsx::saveWorkbook(
-    wb = wb,
-    file = file,
-    overwrite = overwrite
-  )
-  
+  openxlsx::setColWidths(wb, sheet, cols = seq_along(dat), widths = "auto")
+
+  format <- safe_pivot_xlsx_format(config$aggregator, digits)
+  for (k in seq_along(layout$blocks)) {
+    at <- c(layout$blocks[[k]], layout$total_cols[k][length(layout$total_cols) > 0])
+    safe_pivot_xlsx_style_block(
+      wb, sheet, dat, at, layout$total_row,
+      total_col = which(at %in% layout$total_cols), format = format, opts = opts
+    )
+  }
+  if (length(layout$total_row) && length(layout$row_cols)) {
+    openxlsx::addStyle(
+      wb, sheet, openxlsx::createStyle(fgFill = opts$total_fill, textDecoration = "bold"),
+      rows = layout$total_row + 1, cols = layout$row_cols, gridExpand = TRUE
+    )
+  }
+
+  openxlsx::saveWorkbook(wb, file, overwrite = overwrite)
   invisible(file)
 }
 
-#' Write pivot result to RDS
+# Style the columns `at` of the sheet: one call per distinct style, not per cell.
+safe_pivot_xlsx_style_block <- function(wb, sheet, dat, at, total_row, total_col, format, opts) {
+  if (length(at) == 0) {
+    return(invisible())
+  }
+  n <- nrow(dat)
+  # Text and dates are not coloured by size, also when they look like numbers.
+  number <- function(x) if (is.numeric(x)) as.numeric(x) else rep(NA_real_, n)
+  blank <- function(x) if (is.character(x)) is.na(x) | !nzchar(trimws(x)) else is.na(x)
+  values <- matrix(unlist(lapply(dat[at], number), use.names = FALSE), n)
+  empty <- matrix(unlist(lapply(dat[at], blank), use.names = FALSE), n)
+
+  s <- safe_pivot_cell_styles(values, empty, total_row, total_col, opts)
+  format <- rep(ifelse(vapply(dat[at], is.numeric, NA), format, "GENERAL"), each = n)
+  key <- paste(s$fill, s$colour, s$bold, format)
+
+  for (cells in split(seq_along(key), key)) {
+    first <- cells[[1]]
+    if (is.na(s$fill[first]) && !s$bold[first] && format[first] == "GENERAL") next
+    openxlsx::addStyle(
+      wb, sheet,
+      openxlsx::createStyle(
+        fgFill = if (!is.na(s$fill[first])) s$fill[first],
+        fontColour = if (!is.na(s$colour[first])) s$colour[first],
+        textDecoration = if (s$bold[first]) "bold",
+        numFmt = format[first]
+      ),
+      rows = row(values)[cells] + 1, cols = at[col(values)[cells]]
+    )
+  }
+}
+
+#' Write a pivot result to RDS or RData
 #'
-#' @param pivot_result A result object returned by `safe_pivot_compute()`.
-#' @param file Output `.rds` file path.
+#' @inheritParams safe_pivot_write_csv
+#' @param object_name Name of the object saved inside the `.RData` file.
 #'
 #' @return Invisibly returns `file`.
+#'
+#' @examples
+#' res <- safe_pivot_compute(iris, "Species", vals = "Sepal.Length", aggregator = "Mean")
+#' file <- tempfile(fileext = ".rds")
+#' safe_pivot_write_rds(res, file)
+#' readRDS(file)$wide
+#'
 #' @export
 safe_pivot_write_rds <- function(pivot_result, file) {
   saveRDS(pivot_result, file = file)
   invisible(file)
 }
 
-#' Write pivot result to RData
-#'
-#' @param pivot_result A result object returned by `safe_pivot_compute()`.
-#' @param file Output `.RData` file path.
-#' @param object_name Name of the object saved inside the `.RData` file.
-#'
-#' @return Invisibly returns `file`.
+#' @rdname safe_pivot_write_rds
 #' @export
 safe_pivot_write_rdata <- function(
     pivot_result,

@@ -13,9 +13,8 @@ home:
     structure: [links, citation, authors]
   title: Safe drag-and-drop pivot tables for Shiny and R
   description: >
-    SafePivot provides a drag-and-drop pivot table htmlwidget for R and Shiny
-    with robust aggregators, missing-value summaries, zero-value summaries,
-    heatmaps, lightweight Plotly charts, Shiny config capture, and export helpers.
+    A drag-and-drop pivot table for R and Shiny that keeps empty, missing and
+    zero apart, and gives the same table on screen, in R and in Excel.
 
 navbar:
   structure:
@@ -32,6 +31,8 @@ navbar:
         href: articles/safePivot.html
       - text: Using safePivot in Shiny
         href: articles/using-safePivot-in-shiny.html
+      - text: R and the browser give the same result
+        href: articles/same-result.html
     news:
       text: News
       href: news/index.html
@@ -40,23 +41,22 @@ reference:
 - title: Main widget
   contents:
   - safePivot
+  - safePivot-aggregators
+
+- title: Shiny
+  contents:
+  - safePivotExportUI
   - safePivotOutput
-  - renderSafePivot
 
 - title: R-side pivot computation
   contents:
   - safe_pivot_compute
   - safe_pivot_compute_from_config
+  - print.safe_pivot
 
 - title: Export helpers
   contents:
   - starts_with("safe_pivot_write_")
-
-- title: Helper functions
-  contents:
-  - starts_with("safe_pivot_allowed")
-  - starts_with("safe_pivot_factor")
-  - starts_with("safe_pivot_variable")
 
 articles:
 - title: Articles
@@ -64,6 +64,7 @@ articles:
   contents:
   - safePivot
   - using-safePivot-in-shiny
+  - same-result
 
 news:
   cran_dates: false

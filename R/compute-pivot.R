@@ -1,468 +1,79 @@
 # ============================================================
 # compute-pivot.R
-# R-side computation helpers for safePivot
-# Note: safe_pivot_prepare_data() lives in prepare-data.R
+# The pivot table in R: checks, computation, long and wide results.
 # ============================================================
 
-#' @importFrom dplyr .data
-NULL
-
-safe_pivot_chr <- function(x) {
-  if (is.null(x)) {
-    return(character())
-  }
-
-  if (is.list(x)) {
-    x <- unlist(x, use.names = FALSE)
-  }
-
-  x <- trimws(as.character(x))
-  x[!is.na(x) & nzchar(x)]
-}
-
-safe_pivot_to_numeric <- function(x) {
-  suppressWarnings(as.numeric(x))
-}
-
-safe_numeric <- function(x) {
-  v <- safe_pivot_to_numeric(x)
-  v[is.finite(v)]
-}
-
-safe_pivot_count_all <- function(x) {
-  length(x)
-}
-
-safe_pivot_is_missing_value <- function(x, missing_label = NULL) {
-  out <- is.na(x)
-
-  x_chr <- trimws(as.character(x))
-
-  out <- out |
-    !nzchar(x_chr) |
-    x_chr %in% c("NA", "NaN", "null", "undefined", "-")
-
-  if (!is.null(missing_label)) {
-    missing_label <- as.character(missing_label)[[1]]
-    out <- out | x_chr == missing_label
-  }
-
-  out
-}
-
-safe_pivot_count_missing <- function(x) {
-  sum(safe_pivot_is_missing_value(x))
-}
-
-safe_pivot_count_non_missing <- function(x) {
-  sum(!safe_pivot_is_missing_value(x))
-}
-
-safe_pivot_count_numeric <- function(x) {
-  x_num <- safe_pivot_to_numeric(x)
-  sum(is.finite(x_num))
-}
-
-safe_pivot_count_zero <- function(x) {
-  x_num <- safe_pivot_to_numeric(x)
-  sum(is.finite(x_num) & x_num == 0)
-}
-
-safe_pivot_count_non_zero <- function(x) {
-  x_num <- safe_pivot_to_numeric(x)
-  sum(is.finite(x_num) & x_num != 0)
-}
-
-safe_pivot_sum_numeric <- function(x) {
-  v <- safe_numeric(x)
-
-  if (length(v) == 0) {
-    return(NA_real_)
-  }
-
-  sum(v)
-}
-
-safe_pivot_pct <- function(num, den) {
-  num <- as.numeric(num)
-  den <- as.numeric(den)
-
-  ifelse(
-    is.na(num) | is.na(den) | den == 0,
-    NA_real_,
-    100 * num / den
-  )
-}
-
-safe_pivot_new_col_name <- function(data, prefix = ".safePivot_count") {
-  nm <- prefix
-  i <- 1L
-
-  while (nm %in% names(data)) {
-    i <- i + 1L
-    nm <- paste0(prefix, "_", i)
-  }
-
-  nm
-}
-
-safe_pivot_check_columns <- function(data, vars, arg = "vars") {
-  vars <- safe_pivot_chr(vars)
-
-  missing_vars <- setdiff(vars, names(data))
-
-  if (length(missing_vars) > 0) {
-    stop(
-      "Unknown column(s) in `", arg, "`: ",
-      paste(missing_vars, collapse = ", "),
-      call. = FALSE
-    )
-  }
-
-  invisible(TRUE)
-}
-
-
-# Run `fun` on `value_var` within each group. Returns the group columns
-# plus `.value`, sorted by the group columns.
-safe_pivot_group_apply <- function(data, group_vars, value_var, fun) {
-  group_vars <- safe_pivot_chr(group_vars)
-
-  if (length(group_vars) == 0) {
-    return(data.frame(.value = fun(data[[value_var]])))
-  }
-
-  values <- data[[value_var]]
-  idx_col <- safe_pivot_new_col_name(data[group_vars], ".safePivot_idx")
-
-  keys <- data[group_vars]
-  keys[[idx_col]] <- seq_len(nrow(data))
-
-  out <- keys |>
-    dplyr::group_by(dplyr::across(dplyr::all_of(group_vars))) |>
-    dplyr::summarise(
-      .value = fun(values[.data[[idx_col]]]),
-      .groups = "drop"
-    )
-
-  if (nrow(out) == 0) {
-    out$.value <- logical()
-  }
-
-  as.data.frame(out, stringsAsFactors = FALSE)
-}
-
-# Record, missing, numeric and zero counts (and numeric sum) of `value_var`
-# per group. Columns are named `<prefix>_all_n`, `<prefix>_missing_n`, ...
-safe_pivot_group_counts <- function(data, group_vars, value_var, prefix) {
-  group_vars <- safe_pivot_chr(group_vars)
-
-  x <- data[[value_var]]
-  x_num <- safe_pivot_to_numeric(x)
-
-  # Work on a small frame of keys plus pre-computed flags, so the
-  # per-group step is only sums.
-  flags <- data[group_vars]
-  tmp <- safe_pivot_new_col_name(flags, ".safePivot_tmp")
-  is_missing <- paste0(tmp, "_missing")
-  is_num <- paste0(tmp, "_is_num")
-  num <- paste0(tmp, "_num")
-
-  flags[[is_missing]] <- safe_pivot_is_missing_value(x)
-  flags[[is_num]] <- is.finite(x_num)
-  flags[[num]] <- ifelse(is.finite(x_num), x_num, 0)
-
-  if (length(group_vars) > 0) {
-    flags <- dplyr::group_by(flags, dplyr::across(dplyr::all_of(group_vars)))
-  }
-
-  out <- flags |>
-    dplyr::summarise(
-      all_n = dplyr::n(),
-      missing_n = sum(.data[[is_missing]]),
-      non_missing_n = dplyr::n() - sum(.data[[is_missing]]),
-      numeric_n = sum(.data[[is_num]]),
-      zero_n = sum(.data[[is_num]] & .data[[num]] == 0),
-      non_zero_n = sum(.data[[is_num]] & .data[[num]] != 0),
-      sum_numeric = if (any(.data[[is_num]])) sum(.data[[num]]) else NA_real_,
-      .groups = "drop"
-    ) |>
-    as.data.frame(stringsAsFactors = FALSE)
-
-  stats <- c("all_n", "missing_n", "non_missing_n", "numeric_n",
-             "zero_n", "non_zero_n", "sum_numeric")
-  names(out)[match(stats, names(out))] <- paste0(prefix, "_", stats)
-
-  out
-}
-
-safe_pivot_to_wide <- function(long, rows, cols) {
-  rows <- safe_pivot_chr(rows)
-  cols <- safe_pivot_chr(cols)
-
-  if (length(cols) == 0) {
-    return(long)
-  }
-
-  long |>
-    tidyr::unite(
-      ".safePivot_col_key",
-      dplyr::all_of(cols),
-      sep = " | ",
-      remove = FALSE
-    ) |>
-    dplyr::select(dplyr::all_of(c(rows, ".safePivot_col_key", ".value"))) |>
-    tidyr::pivot_wider(
-      names_from = ".safePivot_col_key",
-      values_from = ".value"
-    )
-}
-
-safe_pivot_compute_fraction <- function(data, rows, cols, vals, aggregator) {
-  aggregator <- safe_pivot_normalize_aggregator(aggregator)
-
-  rows <- safe_pivot_chr(rows)
-  cols <- safe_pivot_chr(cols)
-  vals <- safe_pivot_chr(vals)
-
-  spec <- safe_pivot_aggregator_spec(aggregator)
-
-  if (is.null(spec) || spec$family != "fraction") {
-    stop("Unsupported fraction aggregator: ", aggregator, call. = FALSE)
-  }
-
-  is_sum_fraction <- spec$measure == "sum"
-  is_count_fraction <- spec$measure == "count"
-
-  if (is_sum_fraction &&
-      (length(vals) != 1 || is.na(vals[[1]]) || !nzchar(vals[[1]]))) {
-    stop(
-      "Aggregator '", aggregator, "' requires exactly one value column in `vals`.",
-      call. = FALSE
-    )
-  }
-
-  # Count-fraction aggregators do not need `vals` or `cols`. The previous
-  # implementation used `cols[[1]]`, which fails when `cols` is empty.
-  if (is_count_fraction) {
-    count_var <- safe_pivot_new_col_name(data, ".safePivot_count")
-    data[[count_var]] <- seq_len(nrow(data))
-    value_var <- count_var
-  } else {
-    value_var <- vals[[1]]
-  }
-
-  group_vars <- c(rows, cols)
-
-  cell_summary <- safe_pivot_group_counts(
-    data = data,
-    group_vars = group_vars,
-    value_var = value_var,
-    prefix = ".safePivot_cell"
-  )
-
-  total_summary <- safe_pivot_group_counts(
-    data = data,
-    group_vars = character(),
-    value_var = value_var,
-    prefix = ".safePivot_total"
-  )
-
-  if (is_sum_fraction) {
-    cell_num <- cell_summary$.safePivot_cell_sum_numeric
-    total_denom <- total_summary$.safePivot_total_sum_numeric[[1]]
-  } else {
-    cell_num <- cell_summary$.safePivot_cell_all_n
-    total_denom <- total_summary$.safePivot_total_all_n[[1]]
-  }
-
-  cell_summary$.value <- NA_real_
-
-  if (spec$scope == "total") {
-    cell_summary$.value <- safe_pivot_pct(cell_num, total_denom)
-  }
-
-  if (spec$scope == "row") {
-    if (length(rows) == 0) {
-      cell_summary$.value <- safe_pivot_pct(cell_num, total_denom)
-    } else {
-      row_summary <- safe_pivot_group_counts(
-        data = data,
-        group_vars = rows,
-        value_var = value_var,
-        prefix = ".safePivot_row"
-      )
-
-      cell_summary <- dplyr::left_join(cell_summary, row_summary, by = rows)
-
-      row_denom <- if (is_sum_fraction) {
-        cell_summary$.safePivot_row_sum_numeric
-      } else {
-        cell_summary$.safePivot_row_all_n
-      }
-
-      cell_summary$.value <- safe_pivot_pct(cell_num, row_denom)
-    }
-  }
-
-  if (spec$scope == "col") {
-    if (length(cols) == 0) {
-      cell_summary$.value <- safe_pivot_pct(cell_num, total_denom)
-    } else {
-      col_summary <- safe_pivot_group_counts(
-        data = data,
-        group_vars = cols,
-        value_var = value_var,
-        prefix = ".safePivot_col"
-      )
-
-      cell_summary <- dplyr::left_join(cell_summary, col_summary, by = cols)
-
-      col_denom <- if (is_sum_fraction) {
-        cell_summary$.safePivot_col_sum_numeric
-      } else {
-        cell_summary$.safePivot_col_all_n
-      }
-
-      cell_summary$.value <- safe_pivot_pct(cell_num, col_denom)
-    }
-  }
-
-  long <- cell_summary |>
-    dplyr::select(dplyr::all_of(c(group_vars, ".value")))
-
-  wide <- safe_pivot_to_wide(long, rows = rows, cols = cols)
-
-  list(
-    long = long,
-    wide = wide,
-    config = list(
-      rows = rows,
-      cols = cols,
-      vals = vals,
-      aggregator = aggregator
-    )
-  )
-}
-
-safe_pivot_compute_context_percent <- function(data, rows, cols, vals, aggregator) {
-  aggregator <- safe_pivot_normalize_aggregator(aggregator)
-
-  rows <- safe_pivot_chr(rows)
-  cols <- safe_pivot_chr(cols)
-  vals <- safe_pivot_chr(vals)
-
-  if (length(vals) != 1 || is.na(vals[[1]]) || !nzchar(vals[[1]])) {
-    stop(
-      "Aggregator '", aggregator, "' requires exactly one value column in `vals`.",
-      call. = FALSE
-    )
-  }
-
-  value_var <- vals[[1]]
-
-  group_vars <- c(rows, cols)
-  row_vars <- rows
-  col_vars <- cols
-
-  cell_summary <- safe_pivot_group_counts(
-    data = data,
-    group_vars = group_vars,
-    value_var = value_var,
-    prefix = ".safePivot_cell"
-  )
-
-  row_summary <- safe_pivot_group_counts(
-    data = data,
-    group_vars = row_vars,
-    value_var = value_var,
-    prefix = ".safePivot_row"
-  )
-
-  col_summary <- safe_pivot_group_counts(
-    data = data,
-    group_vars = col_vars,
-    value_var = value_var,
-    prefix = ".safePivot_col"
-  )
-
-  total_summary <- safe_pivot_group_counts(
-    data = data,
-    group_vars = character(),
-    value_var = value_var,
-    prefix = ".safePivot_total"
-  )
-
-  if (length(row_vars) > 0) {
-    cell_summary <- dplyr::left_join(cell_summary, row_summary, by = row_vars)
-  } else {
-    for (nm in names(row_summary)) {
-      cell_summary[[nm]] <- row_summary[[nm]][[1]]
-    }
-  }
-
-  if (length(col_vars) > 0) {
-    cell_summary <- dplyr::left_join(cell_summary, col_summary, by = col_vars)
-  } else {
-    for (nm in names(col_summary)) {
-      cell_summary[[nm]] <- col_summary[[nm]][[1]]
-    }
-  }
-
-  for (nm in names(total_summary)) {
-    cell_summary[[nm]] <- total_summary[[nm]][[1]]
-  }
-
-  spec <- safe_pivot_aggregator_spec(aggregator)
-  scope_prefix <- c(row = "row", col = "col", total = "total")[[spec$scope]]
-  denom_stat <- if (spec$measure %in% c("missing", "non_missing")) "all_n" else "numeric_n"
-
-  cell_summary$.value <- safe_pivot_pct(
-    cell_summary[[paste0(".safePivot_cell_", spec$measure, "_n")]],
-    cell_summary[[paste0(".safePivot_", scope_prefix, "_", denom_stat)]]
-  )
-
-  long <- cell_summary |>
-    dplyr::select(dplyr::all_of(c(group_vars, ".value")))
-
-  wide <- safe_pivot_to_wide(long, rows = rows, cols = cols)
-
-  list(
-    long = long,
-    wide = wide,
-    config = list(
-      rows = rows,
-      cols = cols,
-      vals = vals,
-      aggregator = aggregator
-    )
-  )
-}
-
-#' Compute pivot result in R
+#' Compute a pivot table in R
+#'
+#' Gives the table that [safePivot()] shows for the same settings: the same
+#' rows and columns, in the same order, with the same values.
 #'
 #' @param data A data frame.
-#' @param rows Character vector of row variables.
-#' @param cols Character vector of column variables.
-#' @param vals Character vector of value variables.
-#' @param aggregator Aggregator name.
-#' @param missing_label Label for missing categorical values.
-#' @param show_missing_category Whether missing categorical values are shown as a level.
+#' @param rows,cols Names of the row and column variables.
+#' @param vals Name of the value variable, or of several. Not needed for
+#'   `"Count"` and the count fractions.
+#' @param aggregator Aggregator name; see [safePivot-aggregators].
+#' @param missing_label Label for missing categorical values. Text equal to
+#'   this label is a missing value too.
+#' @param show_missing_category Show missing text, factor levels and dates as a
+#'   category with the name `missing_label`? If `FALSE` they form an `NA` group.
+#' @param respect_factor_order Order factors by their levels? If `FALSE` they
+#'   are ordered as text.
+#' @param totals Add totals? `TRUE` for all; `"row"` for the total of each row
+#'   (the last column of `wide`), `"col"` for the total of each column (the last
+#'   row). Totals are computed from the records, not from the cells: the total
+#'   of `"Mean"` is the mean of all records of that row.
 #'
-#' @details
-#' safePivot distinguishes empty pivot cells, observed missing values, and
-#' observed numeric zero values. An empty pivot cell means no records exist for
-#' that row-column combination and is returned as `NA` after widening. An
-#' observed missing value means a record exists but the selected value is `NA`;
-#' this contributes to `N missing`. Zero and non-zero aggregators use finite
-#' numeric non-missing values only.
+#' @section What counts as missing, a number, and zero:
+#' * Missing: `NA`, `NaN`, blank text, the texts `"NA"`, `"NaN"`, `"null"`,
+#'   `"undefined"` and `"-"`, and `missing_label`.
+#' * Numbers: finite numbers, logical values (0 and 1), and text or factor
+#'   labels that hold a number. A factor counts by its labels, not by its level
+#'   codes. `Inf` is a value but not a number. Dates are not numbers: numeric
+#'   summaries of them are `NA`, with a warning.
+#' * Zero: exactly 0.
 #'
-#' Missing and non-missing percentages use observed record counts as
-#' denominators. Zero and non-zero percentages use numeric non-missing counts
-#' as denominators. Sum fraction aggregators use numeric sums as denominators,
-#' while count fraction aggregators use observed record counts as denominators.
+#' @section Empty, missing and zero:
+#' A combination of row and column without records is `NA` in `wide` and absent
+#' from `long`. A record whose value is missing counts in `"N missing"`. A cell
+#' without numbers has no numeric summary, no percentage of zeros and no
+#' fraction of a sum: these are `NA`, never 0. Percentages run from 0 to 100.
 #'
-#' @return A list with `long`, `wide`, and `config`.
+#' @section Order and names:
+#' Groups come in the order of the factor levels, then numbers, then text with
+#' the numbers in it read as numbers (`a1`, `a2`, `a10`), then `NA`. The columns
+#' of `wide` are named by the values of the column variables, joined by
+#' `" | "`; a name that is already taken gets a suffix (`.1`, `.2`).
+#'
+#' @section Several value variables:
+#' `long` gets a column `.variable`, and `wide` one block of columns per
+#' variable, named `variable | column`. The widget shows one variable at a time.
+#'
+#' @return A list of class `safe_pivot` with
+#' * `long`: a data frame with one line per cell that has records, holding the
+#'   row and column variables and `.value`;
+#' * `wide`: a data frame laid out as the table on screen. With `totals`, the
+#'   last row and column are called `Totals`; the first row variable then becomes
+#'   text, unless it is a factor;
+#' * `totals`: `NULL`, or a list of data frames `row`, `col` and `grand`;
+#' * `config`: the settings used;
+#' * `layout`: which columns and rows of `wide` hold what, used for export.
+#'
+#' @seealso [safe_pivot_compute_from_config()] for the state of a widget in
+#'   Shiny, [safe_pivot_write_xlsx()] and [safe_pivot_write_csv()] for export.
+#'
+#' @examples
+#' safe_pivot_compute(mtcars, rows = "cyl", cols = "gear", vals = "mpg",
+#'                    aggregator = "Mean")$wide
+#'
+#' # Missing is not zero: B has one missing value, C no record at all.
+#' d <- data.frame(plot = c("A", "A", "B"), site = c("x", "y", "x"),
+#'                 yield = c(0, 5, NA))
+#' safe_pivot_compute(d, "plot", "site", "yield", "N zero")$wide
+#' safe_pivot_compute(d, "plot", "site", "yield", "N missing")$wide
+#'
+#' # Totals, and two value variables.
+#' safe_pivot_compute(mtcars, "cyl", "gear", c("mpg", "hp"), "Mean", totals = TRUE)$wide
 #'
 #' @export
 safe_pivot_compute <- function(
@@ -472,229 +83,224 @@ safe_pivot_compute <- function(
     vals = NULL,
     aggregator = "Median",
     missing_label = "(Missing)",
-    show_missing_category = TRUE
+    show_missing_category = TRUE,
+    respect_factor_order = TRUE,
+    totals = FALSE
 ) {
-  stopifnot(is.data.frame(data))
-
-  rows <- safe_pivot_chr(rows)
-  cols <- safe_pivot_chr(cols)
-  vals <- safe_pivot_chr(vals)
-
-  aggregator <- safe_pivot_normalize_aggregator(aggregator)
-
-  if (!aggregator %in% safe_pivot_allowed_aggregators()) {
-    stop("Unsupported aggregator: ", aggregator, call. = FALSE)
-  }
-
-  safe_pivot_check_columns(data, c(rows, cols), arg = "rows/cols")
-
-  if (length(vals) > 0) {
-    safe_pivot_check_columns(data, vals, arg = "vals")
-  }
-
-  base_aggregator <- safe_pivot_fraction_base(aggregator)
-
-  if (safe_pivot_requires_value(aggregator) && length(vals) < 1) {
-    stop("`vals` is required unless aggregator = 'Count' or a count-fraction aggregator.", call. = FALSE)
-  }
-
-  value_var <- if (base_aggregator == "Count") NULL else vals[[1]]
-
-  data <- safe_pivot_prepare_data(
-    data = data,
-    group_vars = c(rows, cols),
-    missing_label = missing_label,
-    show_missing_category = show_missing_category
-  )
-
-  if (safe_pivot_is_fraction_aggregator(aggregator)) {
-    return(
-      safe_pivot_compute_fraction(
-        data = data,
-        rows = rows,
-        cols = cols,
-        vals = vals,
-        aggregator = aggregator
-      )
-    )
-  }
-
-  if (safe_pivot_is_context_percent_aggregator(aggregator)) {
-    return(
-      safe_pivot_compute_context_percent(
-        data = data,
-        rows = rows,
-        cols = cols,
-        vals = vals,
-        aggregator = aggregator
-      )
-    )
-  }
-
-  group_vars <- c(rows, cols)
-
-  if (length(group_vars) == 0) {
-    count_var <- safe_pivot_new_col_name(data, ".safePivot_count")
-    data[[count_var]] <- seq_len(nrow(data))
-
-    base_value <- safe_agg_vector(
-      if (base_aggregator == "Count") data[[count_var]] else data[[value_var]],
-      base_aggregator
-    )
-
-    long <- data.frame(.value = base_value)
-  } else {
-    if (base_aggregator == "Count") {
-      count_var <- safe_pivot_new_col_name(data, ".safePivot_count")
-      data[[count_var]] <- seq_len(nrow(data))
-      value_for_group <- count_var
-    } else {
-      value_for_group <- value_var
-    }
-
-    long <- safe_pivot_group_apply(
-      data = data,
-      group_vars = group_vars,
-      value_var = value_for_group,
-      fun = function(x) {
-        if (base_aggregator == "Count") {
-          length(x)
-        } else {
-          safe_agg_vector(x, base_aggregator)
-        }
-      }
-    )
-  }
-
-  wide <- safe_pivot_to_wide(long, rows = rows, cols = cols)
-
-  list(
-    long = long,
-    wide = wide,
-    config = list(
-      rows = rows,
-      cols = cols,
-      vals = vals,
-      aggregator = aggregator
-    )
+  safe_pivot_build(
+    data, rows, cols, vals, aggregator, missing_label, show_missing_category,
+    respect_factor_order, totals
   )
 }
 
-safe_pivot_config_chr <- function(x) {
-  safe_pivot_chr(x)
-}
+# safe_pivot_compute() plus the sort order chosen on screen.
+safe_pivot_build <- function(data, rows, cols, vals, aggregator, missing_label,
+                             show_missing_category, respect_factor_order, totals,
+                             row_order = "key_a_to_z", col_order = "key_a_to_z") {
+  data <- safe_pivot_as_data(data)
+  aggregator <- safe_pivot_check_aggregator(aggregator)
+  spec <- safe_pivot_aggregator_spec(aggregator)
+  totals <- safe_pivot_check_totals(totals)
+  rows <- safe_pivot_vars(rows, data, "rows")
+  cols <- safe_pivot_vars(cols, data, "cols")
+  vals <- safe_pivot_vars(vals, data, "vals")
 
-safe_pivot_config_scalar <- function(x, default) {
-  if (is.null(x)) {
-    return(default)
+  if (spec$needs_value && length(vals) == 0) {
+    stop("`vals` is required for aggregator '", aggregator, "'.", call. = FALSE)
   }
+  # Aggregators that need no value give one table, whatever `vals` holds.
+  used <- if (spec$needs_value) vals else character()
 
-  if (is.list(x)) {
-    x <- unlist(x, use.names = FALSE)
-  }
-
-  x <- as.character(x)
-  x <- x[!is.na(x) & nzchar(x)]
-
-  if (length(x) == 0) {
-    default
-  } else {
-    x[[1]]
-  }
-}
-
-# ------------------------------------------------------------
-# Pivot filters (PivotTable.js inclusions / exclusions)
-# ------------------------------------------------------------
-
-# Clean a filter list into a named list of character vectors.
-# Accepts Shiny-style input (lists of lists / scalars) and R-style named lists.
-safe_pivot_clean_filters <- function(x, arg = "filters") {
-  if (is.null(x) || length(x) == 0) {
-    return(list())
-  }
-
-  if (!is.list(x)) {
-    stop("`", arg, "` must be NULL or a named list.", call. = FALSE)
-  }
-
-  nms <- names(x)
-
-  if (is.null(nms) || any(is.na(nms) | !nzchar(nms))) {
-    stop("`", arg, "` must be a named list (one element per variable).", call. = FALSE)
-  }
-
-  out <- lapply(x, function(v) {
-    if (is.null(v)) {
-      return(character())
-    }
-
-    if (is.list(v)) {
-      v <- unlist(lapply(v, function(e) if (is.null(e)) NA else e), use.names = FALSE)
-    }
-
-    safe_pivot_filter_key(v)
+  vars <- unique(c(rows, cols, used))
+  columns <- lapply(vars, function(nm) {
+    safe_pivot_column(data[[nm]], missing_label, show_missing_category, respect_factor_order)
   })
+  names(columns) <- vars
+  safe_pivot_warn_dates(columns[used], spec)
 
-  names(out) <- nms
-  out
-}
+  all <- safe_pivot_groups(list(), nrow(data))
+  row <- safe_pivot_groups(columns[rows], nrow(data))
+  col <- safe_pivot_groups(columns[cols], nrow(data))
 
-# Convert values to the strings PivotTable.js uses when filtering:
-# `"" + (value ?? "null")` in the browser.
-safe_pivot_filter_key <- function(x) {
-  if (is.factor(x)) {
-    x <- as.character(x)
+  # One set of cells per value variable (a single one if none is needed).
+  # Totals are the same computation without the row or column groups.
+  values <- if (length(used)) columns[used] else list(NULL)
+  over <- function(row, col) lapply(values, safe_pivot_cells, row = row, col = col, spec = spec)
+  long <- function(row, col, rows, cols) {
+    safe_pivot_long(columns, rows, cols, row, col, over(row, col), if (length(used) > 1) used)
   }
 
-  out <- if (is.logical(x)) tolower(as.character(x)) else as.character(x)
-  out[is.na(x)] <- "null"
-  out
+  if (row_order != "key_a_to_z") row <- safe_pivot_reorder(row, over(row, all)[[1]]$value, row_order)
+  if (col_order != "key_a_to_z") col <- safe_pivot_reorder(col, over(all, col)[[1]]$value, col_order)
+
+  cells <- over(row, col)
+  row_totals <- if ("row" %in% totals && length(cols)) over(row, all)
+  col_totals <- if ("col" %in% totals && length(rows)) over(all, col)
+  grand <- over(all, all)
+
+  wide <- safe_pivot_wide(columns, rows, cols, row, col, cells, used, row_totals, col_totals, grand)
+
+  res <- list(
+    long = long(row, col, rows, cols),
+    wide = wide$data,
+    totals = if (length(totals)) {
+      list(
+        row = if ("row" %in% totals) long(row, all, rows, character()),
+        col = if ("col" %in% totals) long(all, col, character(), cols),
+        grand = long(all, all, character(), character())
+      )
+    },
+    config = list(rows = rows, cols = cols, vals = vals, aggregator = aggregator),
+    layout = wide$layout
+  )
+  class(res) <- "safe_pivot"
+  res
 }
 
-# Return a logical vector of rows kept by the filters.
-safe_pivot_filter_rows <- function(
-    data,
-    inclusions = list(),
-    exclusions = list(),
-    missing_label = "(Missing)",
-    show_missing_category = TRUE
-) {
-  keep <- rep(TRUE, nrow(data))
+# Renumber groups by their totals, as PivotTable.js does: empty totals are the
+# lowest, and equal ones stay in the order of the records.
+safe_pivot_reorder <- function(groups, total, order) {
+  if (is.character(total)) total <- match(seq_along(total), safe_pivot_natural_order(total))
+  total[is.na(total)] <- -Inf
+  if (order == "value_z_to_a") total <- -total
+  new <- order(total, groups$first)
+  groups$id <- match(groups$id, new)
+  groups$first <- groups$first[new]
+  groups
+}
 
-  vars <- intersect(union(names(inclusions), names(exclusions)), names(data))
+safe_pivot_check_totals <- function(totals) {
+  if (is.logical(totals) && length(totals) == 1 && !is.na(totals)) {
+    return(if (totals) c("row", "col") else character())
+  }
+  if (!is.character(totals) || !all(totals %in% c("row", "col"))) {
+    stop("`totals` must be TRUE, FALSE, \"row\", \"col\" or c(\"row\", \"col\").", call. = FALSE)
+  }
+  totals
+}
 
-  if (length(vars) == 0) {
-    return(keep)
+# One warning, however many cells or variables.
+safe_pivot_warn_dates <- function(columns, spec) {
+  wants_numbers <- spec$family == "stat" || spec$measure %in% c("zero", "non_zero", "sum")
+  dates <- names(columns)[vapply(columns, `[[`, NA, "is_date")]
+  if (wants_numbers && length(dates)) {
+    warning("Dates are not numbers, so '", spec$name, "' has no value for: ",
+            paste(dates, collapse = ", "), call. = FALSE)
+  }
+}
+
+# The values of the grouping variables `vars`, one line per group.
+safe_pivot_group_values <- function(columns, vars, groups) {
+  out <- lapply(columns[vars], function(col) col$show[col$code[groups$first]])
+  safe_pivot_data_frame(out, vars, groups$n)
+}
+
+# data.frame() without any change of names or types.
+safe_pivot_data_frame <- function(x, names, n) {
+  x <- unname(x)
+  names(x) <- names
+  structure(x, row.names = seq_len(n), class = "data.frame")
+}
+
+# `cells` is a list with one element per value variable; `variables` holds
+# their names when there are several.
+safe_pivot_long <- function(columns, rows, cols, row, col, cells, variables) {
+  by_row <- safe_pivot_group_values(columns, rows, row)
+  by_col <- safe_pivot_group_values(columns, setdiff(cols, rows), col)
+  # The same cells have records, whatever the value variable.
+  at_row <- rep(cells[[1]]$row, length(cells))
+  at_col <- rep(cells[[1]]$col, length(cells))
+
+  parts <- c(
+    lapply(by_row, function(x) x[at_row]),
+    lapply(by_col, function(x) x[at_col]),
+    if (length(variables)) list(rep(variables, each = length(cells[[1]]$row))),
+    list(unlist(lapply(cells, `[[`, "value"), use.names = FALSE))
+  )
+  names <- c(names(by_row), names(by_col), if (length(variables)) ".variable", ".value")
+  # A variable may itself be called .value.
+  safe_pivot_data_frame(parts, make.unique(names), length(at_row))
+}
+
+safe_pivot_wide <- function(columns, rows, cols, row, col, cells, variables,
+                            row_totals, col_totals, grand) {
+  blank <- cells[[1]]$value[NA_integer_]
+  labels <- if (length(cols)) safe_pivot_column_names(columns[cols], col)
+
+  # One block of columns per value variable: cells, then the row totals.
+  block <- function(k) {
+    m <- matrix(blank, row$n, col$n)
+    m[cbind(cells[[k]]$row, cells[[k]]$col)] <- cells[[k]]$value
+    if (!is.null(col_totals)) {
+      # Every column group has records, so its totals are complete.
+      m <- rbind(m, col_totals[[k]]$value)
+    }
+    out <- lapply(seq_len(col$n), function(j) m[, j])
+    if (!is.null(row_totals)) {
+      total <- c(row_totals[[k]]$value, if (!is.null(col_totals)) grand[[k]]$value)
+      out <- c(out, list(total))
+    }
+    out
+  }
+  blocks <- lapply(seq_along(cells), block)
+
+  names <- c(labels, if (!is.null(row_totals)) "Totals")
+  if (length(variables) > 1) {
+    names <- unlist(lapply(variables, function(v) {
+      if (length(names)) paste(v, names, sep = " | ") else v
+    }))
+  } else if (length(cols) == 0) {
+    names <- ".value"
   }
 
-  # Match the values the browser sees: the widget pivots on prepared data.
-  prepared <- safe_pivot_prepare_data(
-    data = data[vars],
-    missing_label = missing_label,
-    show_missing_category = show_missing_category
+  by_row <- as.list(safe_pivot_group_values(columns, rows, row))
+  if (!is.null(col_totals)) {
+    by_row <- lapply(by_row, function(x) x[c(seq_len(row$n), NA)])
+    by_row[[1]] <- safe_pivot_add_label(by_row[[1]], "Totals", columns[[rows[[1]]]]$is_number)
+  }
+
+  n_row <- row$n + !is.null(col_totals)
+  data <- safe_pivot_data_frame(
+    c(by_row, unlist(blocks, recursive = FALSE)), make.unique(c(rows, names)), n_row
   )
 
-  for (nm in vars) {
-    key <- safe_pivot_filter_key(prepared[[nm]])
+  width <- length(blocks[[1]])
+  start <- length(rows) + (seq_along(blocks) - 1) * width
+  layout <- list(
+    row_cols = seq_along(rows),
+    blocks = lapply(start, function(s) s + seq_len(col$n)),
+    total_cols = if (!is.null(row_totals)) start + width else integer(),
+    total_row = if (!is.null(col_totals)) n_row else integer()
+  )
+  list(data = data, layout = layout)
+}
 
-    excl <- exclusions[[nm]]
-    if (length(excl) > 0) {
-      keep <- keep & !(key %in% excl)
-    }
-
-    incl <- inclusions[[nm]]
-    if (length(incl) > 0) {
-      keep <- keep & key %in% incl
-    }
+# Put `label` in the last place of a row variable.
+safe_pivot_add_label <- function(x, label, is_number) {
+  if (is.factor(x)) {
+    levels(x) <- union(levels(x), label)
+  } else {
+    x <- if (is_number) safe_pivot_number_text(as.numeric(x)) else as.character(x)
   }
+  x[length(x)] <- label
+  x
+}
 
-  keep
+# Names of the wide columns: the labels of the column variables.
+safe_pivot_column_names <- function(columns, groups) {
+  parts <- lapply(columns, function(col) {
+    label <- col$label[col$code[groups$first]]
+    if (is.logical(col$show)) label <- toupper(label)
+    label[is.na(label)] <- "NA"
+    label[!nzchar(label)] <- "(blank)"
+    label
+  })
+  do.call(paste, c(unname(parts), sep = " | "))
 }
 
 #' Compute pivot result from a Shiny safePivot config
 #'
-#' Rows, columns, values, aggregator, and filters are read from `config`
+#' Rows, columns, values, aggregator, filters and sort order are read from `config`
 #' exactly as the browser sent them. The `default_*` arguments are only used
 #' when `config` is `NULL` (before the widget has reported its state), so
 #' clearing a field in the browser gives an empty field here too.
@@ -702,8 +308,9 @@ safe_pivot_filter_rows <- function(
 #' Filters follow PivotTable.js: `exclusions` and `inclusions` are named lists
 #' of values per variable. A row is dropped when its value is listed in
 #' `exclusions`, or when its variable has `inclusions` and the value is not
-#' listed there. Variables not present in `data` are ignored. Missing values
-#' match `missing_label` for categorical variables and `"null"` otherwise.
+#' listed there. Variables not present in `data` are ignored. Numbers are
+#' compared as numbers. Missing values match `missing_label` for categorical
+#' variables and `"null"` otherwise.
 #'
 #' @param data A data frame.
 #' @param config A pivot configuration object, usually `input$<outputId>_config`.
@@ -714,11 +321,10 @@ safe_pivot_filter_rows <- function(
 #'   or when `config` has no aggregator.
 #' @param default_inclusions,default_exclusions Default filters used when
 #'   `config` is `NULL`. Use the same values passed to `safePivot()`.
-#' @param missing_label Label for missing categorical values.
-#' @param show_missing_category Whether missing categorical values are shown as a level.
+#' @inheritParams safe_pivot_compute
 #'
-#' @return A list with `long`, `wide`, and `config`. `config` also holds the
-#'   `inclusions` and `exclusions` that were applied.
+#' @return As [safe_pivot_compute()]. `config` also holds the `inclusions` and
+#'   `exclusions` that were applied, and the `renderer` on screen.
 #'
 #' @examples
 #' res <- safe_pivot_compute_from_config(
@@ -750,49 +356,58 @@ safe_pivot_compute_from_config <- function(
     default_inclusions = NULL,
     default_exclusions = NULL,
     missing_label = "(Missing)",
-    show_missing_category = TRUE
+    show_missing_category = TRUE,
+    respect_factor_order = TRUE,
+    totals = FALSE
 ) {
-  stopifnot(is.data.frame(data))
+  data <- safe_pivot_as_data(data)
 
   if (is.null(config)) {
-    rows <- safe_pivot_config_chr(default_rows)
-    cols <- safe_pivot_config_chr(default_cols)
-    vals <- safe_pivot_config_chr(default_vals)
-    aggregator <- default_aggregator
-    inclusions <- safe_pivot_clean_filters(default_inclusions, "default_inclusions")
-    exclusions <- safe_pivot_clean_filters(default_exclusions, "default_exclusions")
-  } else {
-    # An empty field means the user cleared it; do not refill from defaults.
-    rows <- safe_pivot_config_chr(config$rows)
-    cols <- safe_pivot_config_chr(config$cols)
-    vals <- safe_pivot_config_chr(config$vals)
-    aggregator <- safe_pivot_config_scalar(
-      config$aggregatorName,
-      default_aggregator
+    config <- list(
+      rows = default_rows,
+      cols = default_cols,
+      vals = default_vals,
+      aggregatorName = default_aggregator,
+      inclusions = safe_pivot_clean_filters(default_inclusions, "default_inclusions"),
+      exclusions = safe_pivot_clean_filters(default_exclusions, "default_exclusions")
     )
-    inclusions <- safe_pivot_clean_filters(config$inclusions, "config$inclusions")
-    exclusions <- safe_pivot_clean_filters(config$exclusions, "config$exclusions")
   }
+  # An empty field means the user cleared it: it is not refilled from the
+  # defaults. Only the aggregator can never be empty.
+  aggregator <- unlist(config$aggregatorName)
+  if (length(aggregator) == 0 || is.na(aggregator[[1]])) aggregator <- default_aggregator
+  inclusions <- safe_pivot_clean_filters(config$inclusions, "config$inclusions")
+  exclusions <- safe_pivot_clean_filters(config$exclusions, "config$exclusions")
 
   keep <- safe_pivot_filter_rows(
-    data,
-    inclusions = inclusions,
-    exclusions = exclusions,
+    data, inclusions, exclusions,
     missing_label = missing_label,
-    show_missing_category = show_missing_category
+    show_missing_category = show_missing_category,
+    respect_factor_order = respect_factor_order
   )
 
-  res <- safe_pivot_compute(
-    data = data[keep, , drop = FALSE],
-    rows = rows,
-    cols = cols,
-    vals = vals,
+  # Orders other than by name come from the sort arrows of the widget.
+  order_of <- function(x) {
+    x <- unlist(x)
+    if (length(x) == 1 && x %in% c("value_a_to_z", "value_z_to_a")) x else "key_a_to_z"
+  }
+
+  res <- safe_pivot_build(
+    data[keep, , drop = FALSE],
+    rows = config$rows,
+    cols = config$cols,
+    vals = config$vals,
     aggregator = aggregator,
     missing_label = missing_label,
-    show_missing_category = show_missing_category
+    show_missing_category = show_missing_category,
+    respect_factor_order = respect_factor_order,
+    totals = totals,
+    row_order = order_of(config$rowOrder),
+    col_order = order_of(config$colOrder)
   )
 
   res$config$inclusions <- inclusions
   res$config$exclusions <- exclusions
+  res$config$renderer <- unlist(config$rendererName)
   res
 }

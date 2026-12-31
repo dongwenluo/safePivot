@@ -48,3 +48,48 @@ jobs:
         with:
           upload-snapshots: true
           build_args: 'c("--no-manual","--compact-vignettes=gs+qpdf")'
+
+  # As CRAN does it: with the manual, the URLs and the size of the package.
+  as-cran:
+    runs-on: ubuntu-latest
+    name: as CRAN
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      NOT_CRAN: false
+    steps:
+      - uses: actions/checkout@v6
+      - uses: r-lib/actions/setup-pandoc@v2
+      - uses: r-lib/actions/setup-tinytex@v2
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::rcmdcheck
+          needs: check
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          args: 'c("--as-cran")'
+          build_args: 'character()'
+          error-on: '"warning"'
+
+  # The table in R equals the table in the browser. Uses the Chrome of the runner;
+  # here a missing browser is a failure.
+  browser-parity:
+    runs-on: ubuntu-latest
+    name: browser parity
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      SAFEPIVOT_REQUIRE_BROWSER: true
+      NOT_CRAN: true
+    steps:
+      - uses: actions/checkout@v6
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::devtools
+      - name: Parity tests
+        run: devtools::test(filter = "browser|shiny", stop_on_failure = TRUE)
+        shell: Rscript {0}

@@ -10,3 +10,7 @@
 ^README_cache$
 ^README_files$
 ^tools$
+^CLAUDE\.md$
+^HANDOVER\.md$
+^cran-comments\.md$
+^CRAN-SUBMISSION$

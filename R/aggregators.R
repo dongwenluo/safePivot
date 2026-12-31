@@ -3,7 +3,8 @@
 # The single list of safePivot aggregators.
 #
 # Both the R computations and the browser widget read this table, so a
-# new aggregator only needs a row here (plus its maths in R and JS).
+# new aggregator only needs a row here, plus its maths in R/engine.R and
+# inst/htmlwidgets/lib/safePivot/aggregators.js.
 #
 # Columns:
 #   name         Name shown in the UI and accepted by `aggregator =`.
@@ -24,7 +25,7 @@
 
 safe_pivot_cache <- new.env(parent = emptyenv())
 
-# Built once per session; it is looked up once per pivot cell.
+# Built once per session.
 safe_pivot_aggregator_registry <- function() {
   if (is.null(safe_pivot_cache$registry)) {
     safe_pivot_cache$registry <- safe_pivot_build_aggregator_registry()
@@ -134,32 +135,6 @@ safe_pivot_aggregator_spec <- function(aggregator) {
   as.list(reg[i, , drop = FALSE])
 }
 
-safe_pivot_aggregator_family <- function(aggregator) {
-  spec <- safe_pivot_aggregator_spec(aggregator)
-  if (is.null(spec)) NA_character_ else spec$family
-}
-
-safe_pivot_is_fraction_aggregator <- function(aggregator) {
-  identical(safe_pivot_aggregator_family(aggregator), "fraction")
-}
-
-safe_pivot_is_context_percent_aggregator <- function(aggregator) {
-  spec <- safe_pivot_aggregator_spec(aggregator)
-  !is.null(spec) && spec$family == "percent" && spec$scope != "cell"
-}
-
-# Fraction aggregators are built from Sum or Count; others are their own base.
-safe_pivot_fraction_base <- function(aggregator) {
-  aggregator <- safe_pivot_normalize_aggregator(aggregator)
-  spec <- safe_pivot_aggregator_spec(aggregator)
-
-  if (!is.null(spec) && spec$family == "fraction") {
-    return(if (spec$measure == "sum") "Sum" else "Count")
-  }
-
-  aggregator
-}
-
 safe_pivot_requires_value <- function(aggregator) {
   spec <- safe_pivot_aggregator_spec(aggregator)
   is.null(spec) || isTRUE(spec$needs_value)
@@ -176,97 +151,72 @@ safe_pivot_aggregator_info_for_js <- function() {
 }
 
 
+
 # ------------------------------------------------------------
-# Per-cell computation
+# Help page, built from the table above
 # ------------------------------------------------------------
 
-# Count of missing / non_missing / zero / non_zero values.
-safe_pivot_count_measure <- function(x, measure) {
+# What the browser and R compute, in words.
+safe_pivot_describe_aggregator <- function(spec) {
+  what <- c(missing = "missing values", non_missing = "non-missing values",
+            zero = "values equal to 0", non_zero = "numbers other than 0")
+  of <- c(cell = "of the cell", row = "of the row", col = "of the column", total = "of the table")
+  stat <- c(
+    "Mean" = "Mean", "Median" = "Median", "Sum" = "Sum", "Min" = "Smallest number",
+    "Max" = "Largest number", "Range" = "Largest minus smallest number",
+    "Variance" = "Variance (divided by n - 1)", "SD" = "Standard deviation",
+    "SE" = "Standard error of the mean: SD / sqrt(n)",
+    "CV %" = "Coefficient of variation: 100 * SD / mean; empty when the mean is 0",
+    "Q1" = "First quartile (`quantile()` type 7)", "Q3" = "Third quartile (`quantile()` type 7)",
+    "IQR" = "Q3 - Q1"
+  )
   switch(
-    measure,
-    missing = safe_pivot_count_missing(x),
-    non_missing = safe_pivot_count_non_missing(x),
-    zero = safe_pivot_count_zero(x),
-    non_zero = safe_pivot_count_non_zero(x),
-    stop("Unknown measure: ", measure, call. = FALSE)
+    spec$family,
+    count = "Number of records",
+    count_unique = "Number of different non-missing values",
+    list = "The different non-missing values, in order",
+    n = paste("Number of", what[[spec$measure]]),
+    percent = paste0(
+      "Number of ", what[[spec$measure]], " in the cell, as % of the ",
+      if (spec$measure %in% c("zero", "non_zero")) "numbers " else "records ", of[[spec$scope]]
+    ),
+    fraction = paste0(
+      if (spec$measure == "sum") "Sum of the cell as % of the sum " else "Records of the cell as % of the records ",
+      of[[spec$scope]]
+    ),
+    stat = stat[[spec$name]]
   )
 }
 
-# Denominator for a measure: all records for (non-)missing, numeric
-# values for (non-)zero.
-safe_pivot_measure_denominator <- function(x, measure) {
-  if (measure %in% c("missing", "non_missing")) {
-    safe_pivot_count_all(x)
-  } else {
-    safe_pivot_count_numeric(x)
-  }
+# Roxygen lines of the table in ?`safePivot-aggregators`.
+safe_pivot_aggregator_table <- function() {
+  reg <- safe_pivot_aggregator_registry()
+  text <- vapply(seq_len(nrow(reg)), function(i) safe_pivot_describe_aggregator(as.list(reg[i, ])), "")
+  paste(c(
+    "@section List:", "", "| Aggregator | Value of a cell |", "|---|---|",
+    paste0("| `\"", reg$name, "\"` | ", text, " |")
+  ), collapse = "\n")
 }
 
-safe_agg_vector <- function(x, aggregator) {
-  aggregator <- safe_pivot_normalize_aggregator(aggregator)
-  spec <- safe_pivot_aggregator_spec(aggregator)
-
-  if (is.null(spec) || spec$family == "fraction" ||
-      (spec$family == "percent" && spec$scope != "cell")) {
-    stop("Unsupported aggregator: ", aggregator, call. = FALSE)
-  }
-
-  if (spec$family == "count") {
-    return(length(x))
-  }
-
-  if (spec$family == "count_unique") {
-    x2 <- x[!safe_pivot_is_missing_value(x)]
-    return(length(unique(x2)))
-  }
-
-  if (spec$family == "list") {
-    x2 <- as.character(x)
-    x2 <- x2[!safe_pivot_is_missing_value(x2)]
-    return(paste(sort(unique(x2)), collapse = ", "))
-  }
-
-  if (spec$family == "n") {
-    return(safe_pivot_count_measure(x, spec$measure))
-  }
-
-  if (spec$family == "percent") {
-    return(
-      safe_pivot_pct(
-        safe_pivot_count_measure(x, spec$measure),
-        safe_pivot_measure_denominator(x, spec$measure)
-      )
-    )
-  }
-
-  v <- safe_numeric(x)
-
-  if (length(v) == 0) {
-    return(NA_real_)
-  }
-
-  switch(
-    aggregator,
-    "Sum" = sum(v),
-    "Mean" = mean(v),
-    "Median" = stats::median(v),
-    "Min" = min(v),
-    "Max" = max(v),
-    "Range" = max(v) - min(v),
-    "Variance" = if (length(v) >= 2) stats::var(v) else NA_real_,
-    "SD" = if (length(v) >= 2) stats::sd(v) else NA_real_,
-    "SE" = if (length(v) >= 2) stats::sd(v) / sqrt(length(v)) else NA_real_,
-    "CV %" = {
-      if (length(v) < 2) {
-        NA_real_
-      } else {
-        m <- mean(v)
-        if (isTRUE(all.equal(m, 0))) NA_real_ else 100 * stats::sd(v) / m
-      }
-    },
-    "Q1" = as.numeric(stats::quantile(v, probs = 0.25, names = FALSE, type = 7)),
-    "Q3" = as.numeric(stats::quantile(v, probs = 0.75, names = FALSE, type = 7)),
-    "IQR" = stats::IQR(v),
-    stop("Unsupported aggregator: ", aggregator, call. = FALSE)
-  )
-}
+#' Aggregators
+#'
+#' The values that `aggregator` accepts in [safePivot()] and
+#' [safe_pivot_compute()], and the choices in the widget. The browser and R
+#' read the same list.
+#'
+#' @eval safe_pivot_aggregator_table()
+#'
+#' @section Rules:
+#' * Percentages and fractions run from 0 to 100 in R results.
+#' * A cell without numbers has no summary, no percentage of zeros and no
+#'   fraction of a sum: it is empty (`NA`), never 0. Counts can be 0.
+#' * Variance, SD, SE and CV % need two numbers or more.
+#' * `"Missing %"` and `"Non-missing %"` are older names of the percentages
+#'   within a cell and are still accepted.
+#'
+#' What counts as missing, a number and zero is defined in
+#' [safe_pivot_compute()].
+#'
+#' @name safePivot-aggregators
+#' @keywords documentation
+NULL

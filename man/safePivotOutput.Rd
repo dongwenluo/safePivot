@@ -2,20 +2,45 @@
 % Please edit documentation in R/shiny.R
 \name{safePivotOutput}
 \alias{safePivotOutput}
-\title{Shiny output binding for safePivot}
+\alias{renderSafePivot}
+\title{Shiny bindings for safePivot}
 \usage{
 safePivotOutput(outputId, width = "100\%", height = "600px")
+
+renderSafePivot(expr, env = parent.frame(), quoted = FALSE)
 }
 \arguments{
 \item{outputId}{Output variable name.}
 
-\item{width}{Width of the widget. e.g. "100\%", "400px" or "80vh"}
+\item{width, height}{Width and height of the widget, as CSS sizes such as
+\code{"100\%"}, \code{"400px"} or \code{"80vh"}.}
 
-\item{height}{Height of the widget.}
+\item{expr}{An expression that returns a \code{\link[=safePivot]{safePivot()}} widget.}
+
+\item{env}{Environment in which to evaluate \code{expr}.}
+
+\item{quoted}{Whether \code{expr} is already quoted.}
 }
 \value{
-A Shiny widget output object.
+\code{safePivotOutput()} gives a Shiny output element,
+\code{renderSafePivot()} a render function.
 }
 \description{
-Shiny output binding for safePivot
+The state of the table on screen is available as
+\verb{input$<outputId>_config}, for \code{\link[=safe_pivot_compute_from_config]{safe_pivot_compute_from_config()}}.
+}
+\examples{
+\dontshow{if (interactive()) withAutoprint(\{ # examplesIf}
+library(shiny)
+shinyApp(
+  fluidPage(safePivotOutput("pivot"), verbatimTextOutput("state")),
+  function(input, output) {
+    output$pivot <- renderSafePivot(safePivot(mtcars, "cyl", "gear", "mpg", "Mean"))
+    output$state <- renderPrint(str(input$pivot_config))
+  }
+)
+\dontshow{\}) # examplesIf}
+}
+\seealso{
+\code{\link[=safePivotExportServer]{safePivotExportServer()}} for a table with download buttons.
 }
