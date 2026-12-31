@@ -65,50 +65,38 @@ safePivot(
 
 - vals:
 
-  Character vector of initial value variable. In v0.1, use one value
-  variable.
+  Name of the initial value variable. The widget shows one value
+  variable at a time: of several, the first (with a message).
 
 - aggregator:
 
-  Initial aggregator name. One of `"Count"`, `"Count unique"`,
-  `"List unique values"`, `"N non-missing"`, `"N missing"`,
-  `"Non-missing %"`, `"Missing %"`, `"Non-missing % within Cell"`,
-  `"Missing % within Cell"`, `"Non-missing % of Row"`,
-  `"Non-missing % of Column"`, `"Non-missing % of Total"`,
-  `"Missing % of Row"`, `"Missing % of Column"`, `"Missing % of Total"`,
-  `"N zero"`, `"N non-zero"`, `"Zero % within Cell"`,
-  `"Non-zero % within Cell"`, `"Zero % of Row"`, `"Zero % of Column"`,
-  `"Zero % of Total"`, `"Non-zero % of Row"`, `"Non-zero % of Column"`,
-  `"Non-zero % of Total"`, `"Mean"`, `"Median"`, `"Sum"`,
-  `"Sum as Fraction of Total"`, `"Sum as Fraction of Rows"`,
-  `"Sum as Fraction of Columns"`, `"Count as Fraction of Total"`,
-  `"Count as Fraction of Rows"`, `"Count as Fraction of Columns"`,
-  `"Min"`, `"Max"`, `"Range"`, `"Variance"`, `"SD"`, `"SE"`, `"CV %"`,
-  `"Q1"`, `"Q3"`, or `"IQR"`.
+  Initial aggregator; see
+  [safePivot-aggregators](https://dongwenluo.github.io/safePivot/reference/safePivot-aggregators.md).
 
 - renderer:
 
   Initial renderer. One of `"Table"`, `"Heatmap"`, `"Row Heatmap"`,
   `"Col Heatmap"`, `"Bar Chart"`, `"Stacked Bar Chart"`,
   `"Horizontal Bar Chart"`, `"Horizontal Stacked Bar Chart"`,
-  `"Line Chart"`, `"Area Chart"`, `"Scatter Chart"`, or
-  `"Multiple Pie Chart"`.
+  `"Line Chart"`, `"Area Chart"`, or `"Scatter Chart"`.
 
 - missing_label:
 
-  Label used for missing categorical values.
+  Label for missing categorical values. Text equal to this label is a
+  missing value too.
 
 - show_missing_category:
 
-  Whether missing categorical values should be shown as a category.
+  Show missing text, factor levels and dates as a category with the name
+  `missing_label`? If `FALSE` they form an `NA` group.
 
 - respect_factor_order:
 
-  Whether R factor levels should control display order.
+  Order factors by their levels? If `FALSE` they are ordered as text.
 
 - numeric_digits:
 
-  Number of digits used for displayed numeric values.
+  Number of decimals shown (0 to 15).
 
 - show_row_totals:
 
@@ -137,9 +125,9 @@ safePivot(
 
   Conditional formatting mode. One of `"none"`, `"value"`,
   `"data_quality"`, or `"both"`. `"none"` applies no extra formatting.
-  `"value"` highlights high and low numeric values. `"data_quality"`
-  highlights empty cells and zero values. `"both"` combines value and
-  data-quality formatting.
+  `"value"` highlights high and low values, `"data_quality"` highlights
+  cells that are exactly zero, and `"both"` does both. With all but
+  `"none"`, cells with nothing to show are hatched.
 
 - high_threshold:
 
@@ -168,7 +156,8 @@ safePivot(
 - plotly_layout:
 
   Optional named list of Plotly layout values merged into the default
-  chart layout.
+  chart layout. Your values win, also for titles:
+  `list(title = "My title", yaxis = list(title = "Yield (t/ha)"))`.
 
 - plotly_config:
 

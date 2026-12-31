@@ -1,59 +1,17 @@
 # Getting started with safePivot
 
-## Overview
+safePivot shows a pivot table in the browser that you change by dragging
+variables, and computes the same table in R. Three cases that pivot
+tables often mix up are kept apart: a combination **without records**, a
+**missing** value, and a **zero**.
 
-`safePivot` provides a safe drag-and-drop pivot table htmlwidget for R
-and Shiny. It wraps PivotTable.js with robust numeric aggregators,
-missing-value summaries, zero-value summaries, factor-order
-preservation, heatmaps, lightweight Plotly chart renderers, Shiny
-configuration capture, and export helpers.
-
-The package is designed for data exploration workflows where users need
-to distinguish:
-
-- empty row-column combinations
-- observed missing values
-- observed zero values
-- positive and non-zero measured values
-
-This distinction is important for scientific and agricultural datasets,
-where a missing measurement, a zero measurement, and a non-existing
-row-column combination have different meanings.
-
-## Basic pivot table
+## The table on screen
 
 ``` r
 
 library(safePivot)
 
-res <- safe_pivot_compute(
-  iris,
-  rows = "Species",
-  vals = "Sepal.Length",
-  aggregator = "Median"
-)
-
-res$wide
-#>      Species .value
-#> 1     setosa    5.0
-#> 2 versicolor    5.9
-#> 3  virginica    6.5
-```
-
-## Interactive widget
-
-The interactive widget is usually run in the RStudio Viewer, a browser,
-R Markdown, or Shiny.
-
-``` r
-
-safePivot(
-  iris,
-  rows = "Species",
-  vals = "Sepal.Length",
-  aggregator = "Median",
-  renderer = "Table"
-)
+safePivot(iris, rows = "Species", vals = "Sepal.Length", aggregator = "Median")
 ```
 
 ![safePivot table: Species in rows, median Sepal.Length per
@@ -61,163 +19,114 @@ species](figures/basic.png)
 
 safePivot table: Species in rows, median Sepal.Length per species
 
-Drag variables between the unused list, the rows area (left) and the
-columns area (top); pick the aggregator and value variable at top left.
+Drag variables to the rows (left) or the columns (top), and choose the
+aggregator and the value variable above the rows. Click the triangle of
+a variable to filter its values. A badge shows the type of each
+variable: number, integer, factor, ordered factor, text, logical, date
+or date-time.
 
-## Heatmap
+![Variables with a badge for their type](figures/badges.png)
 
-SafePivot supports table-style heatmaps:
+Variables with a badge for their type
 
-``` r
-
-safePivot(
-  mtcars,
-  rows = "cyl",
-  cols = "gear",
-  vals = "mpg",
-  aggregator = "Mean",
-  renderer = "Heatmap",
-  heatmap_palette = "green"
-)
-```
-
-![Heatmap of mean mpg by cylinders and gears](figures/heatmap.png)
-
-Heatmap of mean mpg by cylinders and gears
-
-Heatmap renderers include:
-
-``` r
-
-"Heatmap"
-"Row Heatmap"
-"Col Heatmap"
-```
-
-Browser-side conditional formatting is intentionally disabled for
-heatmap renderers so that the heatmap palette is not overwritten by
-SafePivot cell-colour classes.
-
-## Lightweight Plotly charts
-
-SafePivot includes lightweight Plotly chart renderers:
-
-``` r
-
-safePivot(
-  mtcars,
-  rows = "cyl",
-  cols = "gear",
-  vals = "mpg",
-  aggregator = "Mean",
-  renderer = "Bar Chart",
-  plot_default_height = 520
-)
-```
-
-![Bar chart of mean mpg by gears, one bar per cylinder
-count](figures/chart.png)
-
-Bar chart of mean mpg by gears, one bar per cylinder count
-
-Supported lightweight chart renderers include:
-
-``` r
-
-"Horizontal Bar Chart"
-"Horizontal Stacked Bar Chart"
-"Bar Chart"
-"Stacked Bar Chart"
-"Line Chart"
-"Area Chart"
-"Scatter Chart"
-"Multiple Pie Chart"
-```
-
-Treemap is intentionally not included in the core package because it
-requires a larger Plotly bundle and custom hierarchy handling.
-
-## Missing values and zero values
-
-SafePivot includes data-quality aggregators:
-
-``` r
-
-"N missing"
-"N non-missing"
-"Missing % within Cell"
-"Non-missing % within Cell"
-"N zero"
-"N non-zero"
-"Zero % within Cell"
-"Non-zero % within Cell"
-```
-
-Example data:
-
-``` r
-
-dat <- data.frame(
-  treatment = c("A", "A", "B", "B", "C", "C"),
-  season = c("Spring", "Summer", "Spring", "Summer", "Spring", "Summer"),
-  yield = c(10, NA, 0, 12, 15, NA)
-)
-
-safe_pivot_compute(
-  dat,
-  rows = "treatment",
-  cols = "season",
-  vals = "yield",
-  aggregator = "N missing"
-)$wide
-#> # A tibble: 3 × 3
-#>   treatment Spring Summer
-#>   <chr>      <int>  <int>
-#> 1 A              0      1
-#> 2 B              0      0
-#> 3 C              0      1
-```
-
-Zero values are counted separately from missing values:
+## The same table in R
 
 ``` r
 
 safe_pivot_compute(
-  dat,
-  rows = "treatment",
-  cols = "season",
-  vals = "yield",
-  aggregator = "N zero"
-)$wide
-#> # A tibble: 3 × 3
-#>   treatment Spring Summer
-#>   <chr>      <int>  <int>
-#> 1 A              0      0
-#> 2 B              1      0
-#> 3 C              0      0
+  mtcars,
+  rows = "cyl", cols = "gear", vals = "mpg",
+  aggregator = "Mean",
+  totals = TRUE
+)
+#> <safe_pivot> Mean of mpg
+#> rows:    cyl
+#> columns: gear
+#> 
+#>     cyl        3        4     5   Totals
+#>       4 21.50000 26.92500 28.20 26.66364
+#>       6 19.75000 19.75000 19.70 19.74286
+#>       8 15.05000       NA 15.40 15.10000
+#>  Totals 16.10667 24.53333 21.38 20.09062
 ```
 
-In the widget, conditional formatting marks these cases directly in the
-table:
+The result is a list. `wide` is the table as on screen, `long` has one
+line per cell, and `config` holds the settings.
 
 ``` r
 
-quality_dat <- data.frame(
+res <- safe_pivot_compute(mtcars, "cyl", "gear", "mpg", "Mean")
+res$long
+#>   cyl gear .value
+#> 1   4    3 21.500
+#> 2   4    4 26.925
+#> 3   4    5 28.200
+#> 4   6    3 19.750
+#> 5   6    4 19.750
+#> 6   6    5 19.700
+#> 7   8    3 15.050
+#> 8   8    5 15.400
+```
+
+Totals are computed from the records, as on screen: the total of a row
+of means is the mean of all its records, not the mean of the means.
+
+With several value variables, each gets a block of columns:
+
+``` r
+
+safe_pivot_compute(mtcars, "cyl", vals = c("mpg", "hp"), aggregator = "Median")$wide
+#>   cyl  mpg    hp
+#> 1   4 26.0  91.0
+#> 2   6 19.7 110.0
+#> 3   8 15.2 192.5
+```
+
+## Empty, missing and zero
+
+``` r
+
+quality <- data.frame(
   row = c("A", "A", "A", "B", "B", "C"),
   col = c("X", "X", "Y", "X", "Y", "X"),
-  y = c(0, 1, NA, 0, 5, NA)
+  y   = c(0, 1, NA, 0, 5, NA)
 )
+```
 
-safePivot(
-  quality_dat,
-  rows = "row",
-  cols = "col",
-  vals = "y",
-  aggregator = "Sum",
-  renderer = "Table",
-  conditional_format = TRUE,
-  conditional_format_mode = "both"
-)
+`A x Y` and `C x X` have a record whose value is missing. `C x Y` has no
+record.
+
+``` r
+
+safe_pivot_compute(quality, "row", "col", "y", "N missing")$wide
+#>   row X  Y
+#> 1   A 0  1
+#> 2   B 0  0
+#> 3   C 1 NA
+safe_pivot_compute(quality, "row", "col", "y", "N zero")$wide
+#>   row X  Y
+#> 1   A 1  0
+#> 2   B 1  0
+#> 3   C 0 NA
+```
+
+A cell without numbers has no percentage of zeros: it is `NA`, not 0.
+
+``` r
+
+safe_pivot_compute(quality, "row", "col", "y", "Zero % within Cell")$wide
+#>   row   X  Y
+#> 1   A  50 NA
+#> 2   B 100  0
+#> 3   C  NA NA
+```
+
+In a plain table, zeros are yellow, the highest values orange, the
+lowest blue, and cells with nothing to show are hatched:
+
+``` r
+
+safePivot(quality, rows = "row", cols = "col", vals = "y", aggregator = "Sum")
 ```
 
 ![Conditional formatting: zero cell in yellow, highest value in orange,
@@ -226,103 +135,76 @@ empty cells hatched](figures/conditional-format.png)
 Conditional formatting: zero cell in yellow, highest value in orange,
 empty cells hatched
 
-Zero cells are yellow, the highest values orange, the lowest blue, and
-cells with no records are hatched grey.
+All aggregators are listed in
+[`` ?`safePivot-aggregators` ``](https://dongwenluo.github.io/safePivot/reference/safePivot-aggregators.md).
 
-## Fraction aggregators
-
-SafePivot includes sum and count fraction aggregators:
-
-``` r
-
-"Sum as Fraction of Total"
-"Sum as Fraction of Rows"
-"Sum as Fraction of Columns"
-"Count as Fraction of Total"
-"Count as Fraction of Rows"
-"Count as Fraction of Columns"
-```
-
-For example:
-
-``` r
-
-safe_pivot_compute(
-  iris,
-  rows = "Species",
-  vals = "Sepal.Length",
-  aggregator = "Count as Fraction of Total"
-)$wide
-#>      Species   .value
-#> 1     setosa 33.33333
-#> 2 versicolor 33.33333
-#> 3  virginica 33.33333
-```
-
-Each species is one third of the `iris` dataset.
-
-## Factor ordering
-
-SafePivot can respect R factor-level ordering.
-
-``` r
-
-dat2 <- data.frame(
-  treatment = factor(
-    rep(c("Control", "Low", "Medium", "High"), each = 4),
-    levels = c("Control", "Low", "Medium", "High")
-  ),
-  season = factor(
-    rep(c("Spring", "Summer", "Autumn", "Winter"), times = 4),
-    levels = c("Spring", "Summer", "Autumn", "Winter")
-  ),
-  yield = c(10, 11, 12, 13, 14, 15, 16, 17,
-            18, 19, 20, 21, 22, 23, 24, 25)
-)
-
-safe_pivot_compute(
-  dat2,
-  rows = "treatment",
-  cols = "season",
-  vals = "yield",
-  aggregator = "Median"
-)$wide
-#> # A tibble: 4 × 5
-#>   treatment Spring Summer Autumn Winter
-#>   <fct>      <dbl>  <dbl>  <dbl>  <dbl>
-#> 1 Control       10     11     12     13
-#> 2 Low           14     15     16     17
-#> 3 Medium        18     19     20     21
-#> 4 High          22     23     24     25
-```
-
-For the interactive widget:
+## Heatmaps and charts
 
 ``` r
 
 safePivot(
-  dat2,
-  rows = "treatment",
-  cols = "season",
-  vals = "yield",
-  aggregator = "Median",
-  renderer = "Table",
-  respect_factor_order = TRUE
+  mtcars,
+  rows = "cyl", cols = "gear", vals = "mpg", aggregator = "Mean",
+  renderer = "Heatmap", heatmap_palette = "green"
 )
+```
+
+![Heatmap of mean mpg by cylinders and gears](figures/heatmap.png)
+
+Heatmap of mean mpg by cylinders and gears
+
+`"Heatmap"` scales the colours over the whole table, `"Row Heatmap"` and
+`"Col Heatmap"` within each row or column. The palettes are `"blue"`,
+`"yellow_orange"`, `"green"`, `"blue_white_red"` and `"green_red"`.
+
+``` r
+
+safePivot(
+  mtcars,
+  rows = "cyl", cols = "gear", vals = "mpg", aggregator = "Mean",
+  renderer = "Bar Chart", plot_default_height = 520,
+  plotly_layout = list(title = "Fuel use", yaxis = list(title = "Miles per gallon"))
+)
+```
+
+![Bar chart of mean mpg by gears, one bar per cylinder
+count](figures/chart.png)
+
+Bar chart of mean mpg by gears, one bar per cylinder count
+
+The other charts are `"Stacked Bar Chart"`, `"Horizontal Bar Chart"`,
+`"Horizontal Stacked Bar Chart"`, `"Line Chart"`, `"Area Chart"` and
+`"Scatter Chart"`. There is no pie chart: its slices suggest parts of a
+whole, which means, medians and most other summaries are not. To show
+shares, use `"Stacked Bar Chart"` with `"Count as Fraction of Columns"`
+or `"Sum as Fraction of Columns"`.
+
+## Order of rows and columns
+
+Factors keep the order of their levels. Numbers come in numeric order,
+and text in natural order: `a1`, `a2`, `a10`.
+
+``` r
+
+trial <- data.frame(
+  dose = factor(c("low", "high", "none", "low"), levels = c("none", "low", "high")),
+  plot = c("a10", "a2", "a1", "a2"),
+  yield = c(12, 15, 9, 13)
+)
+safe_pivot_compute(trial, "plot", "dose", "yield", "Mean")$wide
+#>   plot none low high
+#> 1   a1    9  NA   NA
+#> 2   a2   NA  13   15
+#> 3  a10   NA  12   NA
 ```
 
 ## Starting filters and layout
 
-Start with some values filtered out, the same way a user would untick
-them in a variable’s filter box:
-
 ``` r
 
 safePivot(
   iris,
-  rows = "Species",
-  vals = "Sepal.Length",
-  aggregator = "Mean",
+  rows = "Species", vals = "Sepal.Length", aggregator = "Mean",
   exclusions = list(Species = "setosa")
 )
 ```
@@ -336,14 +218,9 @@ versicolor and virginica
 `inclusions` works the other way round: only the listed values start
 ticked.
 
-For data with many columns, `unused_layout = "auto"` (the default) lists
-unused variables in a column on the left instead of a long row above the
-table. Use `"left"` or `"top"` to choose.
-
-``` r
-
-safePivot(mtcars, rows = "cyl", cols = "gear", unused_layout = "left")
-```
+Data with many variables get them listed on the left, so that the page
+does not grow wide. `unused_layout = "left"` or `"top"` sets this
+yourself.
 
 ![Unused mtcars variables listed in a column on the left of the
 table](figures/wide-layout.png)
@@ -352,34 +229,19 @@ Unused mtcars variables listed in a column on the left of the table
 
 ## Export
 
-SafePivot can export computed pivot results.
-
 ``` r
 
-res <- safe_pivot_compute(
-  iris,
-  rows = "Species",
-  cols = "Petal.Width",
-  vals = "Sepal.Length",
-  aggregator = "Median"
-)
+res <- safe_pivot_compute(mtcars, "cyl", "gear", "mpg", "Mean", totals = TRUE)
 
-safe_pivot_write_csv(res, "iris_pivot.csv")
-safe_pivot_write_rds(res, "iris_pivot.rds")
-safe_pivot_write_rdata(res, "iris_pivot.RData")
+csv <- tempfile(fileext = ".csv")
+safe_pivot_write_csv(res, csv)
 
-# Requires openxlsx
-safe_pivot_write_xlsx(res, "iris_pivot.xlsx")
+xlsx <- tempfile(fileext = ".xlsx")
+safe_pivot_write_xlsx(res, xlsx, heatmap_palette = "green")
 ```
 
-## Development checks
-
-Before releasing updates, run:
-
-``` r
-
-devtools::document()
-devtools::load_all(reset = TRUE)
-devtools::test()
-devtools::check()
-```
+[`safe_pivot_write_rds()`](https://dongwenluo.github.io/safePivot/reference/safe_pivot_write_rds.md)
+and
+[`safe_pivot_write_rdata()`](https://dongwenluo.github.io/safePivot/reference/safe_pivot_write_rds.md)
+keep the R object. To export what a user made on screen, see
+[`vignette("using-safePivot-in-shiny")`](https://dongwenluo.github.io/safePivot/articles/using-safePivot-in-shiny.md).

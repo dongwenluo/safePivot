@@ -1,5 +1,110 @@
 # Changelog
 
+## safePivot 0.3.0
+
+The table in R now equals the table on screen: every aggregator, total,
+filter and order was compared in a real browser, cell by cell. That
+changed some results, listed first.
+
+### Results that changed
+
+On ordinary data (numbers, text, factors, missing values, zeros) results
+are those of 0.2.0. These cases differ:
+
+- A factor that holds numbers counts by its labels. R used the hidden
+  level codes: the mean of `factor(c(10, 20, 40))` was 2, now 23.3.
+- `"Zero % of Row"`, `"of Column"`, `"of Total"` and the non-zero ones
+  are `NA` for a cell without numbers in a row, column or table that has
+  some (was 0). On screen, `"Sum as Fraction of ..."` is empty for such
+  a cell (was 0%), as it was in R.
+- `Inf` is a value but not a number, also on screen (was missing there).
+- Dates and date-times are not numbers: numeric summaries are `NA` with
+  a warning (R gave day numbers).
+- Text equal to `missing_label` is missing in R too.
+- `"CV %"` works for small numbers. R returned `NA` for means below
+  about 1e-8.
+- Only an exact 0 is marked as zero, on screen and in Excel (0.00001 was
+  too).
+- Filters on numbers such as 100000 or `0.1 + 0.2` now work in R.
+- Numbers that agree to 15 significant digits form one group.
+- Date-times with `show_missing_category = FALSE` are grouped in their
+  own time zone on screen, not in UTC.
+- `"List unique values"` gives numbers in numeric order.
+
+### Order and shape of the result
+
+- The columns of `wide` follow the factor levels (they came in order of
+  first appearance), and text has a natural order (a1, a2, a10) in every
+  locale.
+- `wide` is always a plain data frame. Numbers in column names are
+  written out (`100000`, was `1e+05`).
+- A factor with one level stays a factor.
+- Names that are already taken get a suffix: a row variable `b` next to
+  a column level `b` gives `b` and `b.1`. This was an error.
+
+### New
+
+- `safe_pivot_compute(totals = TRUE)` adds the totals of the screen.
+- `vals` may name several variables in
+  [`safe_pivot_compute()`](https://dongwenluo.github.io/safePivot/reference/safe_pivot_compute.md).
+  The widget shows the first and says so (it silently ignored the
+  others).
+- [`safePivotExportUI()`](https://dongwenluo.github.io/safePivot/reference/safePivotExportUI.md)
+  and
+  [`safePivotExportServer()`](https://dongwenluo.github.io/safePivot/reference/safePivotExportUI.md):
+  a Shiny module with the widget and download buttons for the table on
+  screen.
+- [`safe_pivot_write_xlsx()`](https://dongwenluo.github.io/safePivot/reference/safe_pivot_write_xlsx.md)
+  writes number and percent formats, styles totals, gets `heatmap_scope`
+  and `numeric_digits`, and follows the renderer that was on screen.
+  `include_heatmap` and `include_conditional_format` are now `NULL` by
+  default, which does this; for results that do not come from a widget
+  both are applied, as before.
+- Tables sorted with the arrows on screen are sorted the same way in R.
+- Results have a class `safe_pivot` with a
+  [`print()`](https://rdrr.io/r/base/print.html) method.
+- `respect_factor_order` in
+  [`safe_pivot_compute()`](https://dongwenluo.github.io/safePivot/reference/safe_pivot_compute.md)
+  and
+  [`safe_pivot_compute_from_config()`](https://dongwenluo.github.io/safePivot/reference/safe_pivot_compute_from_config.md).
+- One help page lists all aggregators:
+  [`` ?`safePivot-aggregators` ``](https://dongwenluo.github.io/safePivot/reference/safePivot-aggregators.md).
+
+### Charts
+
+- `"Multiple Pie Chart"` is removed. Its slices suggested parts of a
+  whole, which means, medians and most other summaries are not, and it
+  could not show zeros, missing or negative values. Use
+  `"Stacked Bar Chart"`, for shares with an aggregator such as
+  `"Count as Fraction of Columns"`.
+- Plotly 4.4.0 (was 1.58.5, with known security problems). Its new
+  button that uploads a chart to Plotly’s cloud is switched off.
+- The axis of a percentage shows percent signs (fractions ran from 0 to
+  1).
+- The titles in `plotly_layout` are used; they caused an error or were
+  lost.
+- Horizontal bar charts and scatter charts named the wrong variable on
+  an axis.
+- Factor levels that look like numbers get an axis with only those
+  levels.
+
+### Fixes
+
+- These work in all cases: `data.table` input, one-level factors without
+  a missing category, column names with outer spaces, texts containing
+  `" | "`, and grouping variables called `.value` or `all_n`.
+- `aggregator = NULL` is an error
+  ([`safePivot()`](https://dongwenluo.github.io/safePivot/reference/safePivot.md)
+  silently used `"Median"`).
+
+### Inside
+
+- A new engine in base R: 100,000 groups in under a second (was 10).
+  dplyr and tidyr are no longer needed, and openxlsx only for Excel
+  files.
+- The authors and licences of the bundled JavaScript are in
+  `inst/COPYRIGHTS`.
+
 ## safePivot 0.2.0
 
 - [`safe_pivot_compute_from_config()`](https://dongwenluo.github.io/safePivot/reference/safe_pivot_compute_from_config.md)
@@ -262,7 +367,7 @@
 - Added Shiny support through
   [`safePivotOutput()`](https://dongwenluo.github.io/safePivot/reference/safePivotOutput.md)
   and
-  [`renderSafePivot()`](https://dongwenluo.github.io/safePivot/reference/renderSafePivot.md).
+  [`renderSafePivot()`](https://dongwenluo.github.io/safePivot/reference/safePivotOutput.md).
 
 - Added R-side pivot computation with
   [`safe_pivot_compute()`](https://dongwenluo.github.io/safePivot/reference/safe_pivot_compute.md).
