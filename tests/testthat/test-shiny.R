@@ -145,8 +145,9 @@ test_that("in a real app, the files hold the table on screen", {
 
   download <- function(format) {
     # Let Shiny handle the last change first.
-    expect_true(wait_for("!$('html').hasClass('shiny-busy')"))
+    browser_settle()
     Sys.sleep(0.5)
+    expect_true(wait_for("!$('html').hasClass('shiny-busy')"))
     file <- tempfile(fileext = paste0(".", format))
     href <- browser_eval(sprintf("document.querySelector('#m-%s').href", format))
     utils::download.file(href, file, mode = "wb", quiet = TRUE)
@@ -162,7 +163,7 @@ test_that("in a real app, the files hold the table on screen", {
 
   # Change the aggregator, then filter a value out, as a user would.
   browser_eval("$('.pvtAggregator').val('Max').trigger('change'); 1")
-  Sys.sleep(0.3)
+  browser_settle()
   browser_eval("(function () {
     var pill = $('.pvtAttr').filter(function () { return $(this).data('attrName') === 'cyl'; });
     pill.find('.pvtTriangle').click();

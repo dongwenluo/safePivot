@@ -51,6 +51,25 @@ browser_eval <- function(js, await = FALSE) {
 }
 
 # Show a widget and wait until the pivot table (or an error box) is there.
+# Wait until the widget has finished a change. PivotTable.js dims the table
+# until it has redrawn it; the marks and badges follow in a timer of 0 ms, so
+# they are there after the next pause. No fixed time: machines differ.
+settled_js <- "async function settled() {
+  var pause = function (ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); };
+  for (var n = 0; n < 1000; n++) {
+    var area = document.querySelector('.html-widget .pvtRendererArea');
+    if (area && area.children.length && area.style.opacity !== '0.5') break;
+    if (document.querySelector('.safePivot-error')) break;
+    await pause(10);
+  }
+  await pause(10);
+}"
+
+browser_settle <- function() {
+  browser_eval(paste0("(async function () {", settled_js, "; await settled(); return true; })()"),
+               await = TRUE)
+}
+
 browser_show <- function(widget) {
   s <- skip_if_no_browser()
   dir <- tempfile("safePivot-page-")
@@ -74,13 +93,7 @@ browser_show <- function(widget) {
   s$Page$navigate(paste0("file://", normalizePath(file, winslash = "/")), wait_ = FALSE)
   s$wait_for(loaded)
 
-  browser_eval("new Promise(function (ok) {
-    var n = 0;
-    (function look() {
-      if (document.querySelector('.pvtRendererArea *, .safePivot-error') || n++ > 300) ok(true);
-      else setTimeout(look, 20);
-    })();
-  })", await = TRUE)
+  browser_settle()
   invisible(s)
 }
 
@@ -100,16 +113,17 @@ browser_tables <- function(widget, aggregators) {
 # The same for the widget that is already there.
 browser_read <- function(aggregators) {
   js <- sprintf("(async function (names) {
+    %s
     var el = document.querySelector('.html-widget');
-    var pause = function (ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); };
     var out = [];
+    await settled();
     for (var k = 0; k < names.length; k++) {
       var box = $(el).find('.pvtAggregator');
       if (box.val() !== names[k]) {
         box.val(names[k]);
         if (box.val() !== names[k]) throw new Error('not in the list: ' + names[k]);
         box.trigger('change');
-        await pause(25);
+        await settled();
       }
       var pick = function (css) {
         return $(el).find('table.pvtTable ' + css).map(function () {
@@ -128,7 +142,7 @@ browser_read <- function(aggregators) {
       });
     }
     return JSON.stringify(out);
-  })(%s)", jsonlite::toJSON(as.list(aggregators), auto_unbox = TRUE))
+  })(%s)", settled_js, jsonlite::toJSON(as.list(aggregators), auto_unbox = TRUE))
   out <- jsonlite::fromJSON(browser_eval(js, await = TRUE), simplifyVector = FALSE)
   stopifnot(identical(vapply(out, `[[`, "", "shown"), aggregators))
   names(out) <- aggregators

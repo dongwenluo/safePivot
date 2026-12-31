@@ -43,8 +43,14 @@ test_that("the user's titles win and survive a resize", {
                  plotly_layout = list(title = "My title", yaxis = list(title = "Miles")))
   expect_equal(chart_info(w)[c("title", "x", "y")], list(title = "My title", x = "gear", y = "Miles"))
 
-  browser_eval("document.querySelector('.html-widget').style.width = '800px'")
-  Sys.sleep(0.4)
+  # The chart follows after a short delay.
+  browser_eval("(async function () {
+    var chart = document.querySelector('.js-plotly-plot'), before = chart._fullLayout.width;
+    document.querySelector('.html-widget').style.width = '800px';
+    for (var n = 0; n < 500 && chart._fullLayout.width === before; n++)
+      await new Promise(function (ok) { setTimeout(ok, 10); });
+    return true;
+  })()", await = TRUE)
   after <- browser_eval("(function () { var f = document.querySelector('.js-plotly-plot')._fullLayout;
                           return {title: f.title.text, y: f.yaxis.title.text, width: f.width}; })()")
   expect_equal(after$title, "My title")

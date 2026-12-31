@@ -143,8 +143,6 @@ test_that("filters keep the same records", {
 
 test_that("only a true zero is marked as an observed zero", {
   d <- data.frame(g = c("a", "b", "c"), h = "u", y = c(0.00001, 0, 5))
-  browser_show(safePivot(d, "g", "h", "y", aggregator = "Sum"))
-  Sys.sleep(0.2)
   css <- browser_tables(safePivot(d, "g", "h", "y", aggregator = "Mean"), c("Mean", "Sum"))$Sum$css
   expect_false(grepl("cell-zero", css[1]))
   expect_match(css[2], "cell-zero")
@@ -161,7 +159,7 @@ test_that("sorting by value on screen also sorts the R result", {
       browser_show(w)
       for (i in seq_len(clicks)) {
         browser_eval("$('.pvtRowOrder').click(); $('.pvtColOrder').click(); 1")
-        Sys.sleep(0.1)
+        browser_settle()
       }
       config <- browser_config()
       expect_equal(config$rowOrder, c("value_a_to_z", "value_z_to_a")[clicks])
